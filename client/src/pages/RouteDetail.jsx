@@ -1,226 +1,230 @@
-
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { api, apiUpload } from "../lib/api";
+import MapShell from "../components/MapShell";
+import MapView from "../components/MapView";
 import RouteResult from "../components/RouteResult";
 import Feedback from "../components/Feedback";
-import SaveButton from "../components/SaveButton";
-import { EmptyState, LoadingState } from "../components/StatusMessage";
+import { EmptyState } from "../components/StatusMessage";
+
+const DESKTOP_PADDING = { top: 24, right: 24, bottom: 24, left: 430 };
+const COMPACT_PADDING = { top: 24, right: 24, bottom: 24, left: 24 };
 
 export default function RouteDetail() {
   const { id } = useParams();
   const nav = useNavigate();
   const { profile } = useAuth();
-
   const [route, setRoute] = useState(null);
   const [error, setError] = useState("");
   const [file, setFile] = useState(null);
   const [caption, setCaption] = useState("");
   const [busy, setBusy] = useState(false);
-
-  // Version used to trigger route data refresh
   const [version, setVersion] = useState(0);
+  const [resolvedPath, setResolvedPath] = useState(null);
+  const [lightboxPhoto, setLightboxPhoto] = useState(null);
+  const [desktopMap, setDesktopMap] = useState(() =>
+    window.matchMedia("(min-width: 900px)").matches
+  );
 
-  const load = () => setVersion((v) => v + 1);
+  const load = () => setVersion((current) => current + 1);
 
-  // Load route details
   useEffect(() => {
     let cancelled = false;
-
     api(`/routes/${id}`)
-      .then((r) => {
+      .then((loadedRoute) => {
         if (!cancelled) {
-          setRoute(r);
+          setRoute(loadedRoute);
+          setResolvedPath(null);
           setError("");
         }
       })
-      .catch((e) => {
-        if (!cancelled) {
-          setError(e.message);
-        }
+      .catch((requestError) => {
+        if (!cancelled) setError(requestError.message);
       });
-
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [id, version]);
 
-  if (error) {
-    return (
-      <div className="page">
-        <p className="error" role="alert">{error}</p>
-      </div>
-    );
-  }
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 900px)");
+    const updateMapLayout = () => setDesktopMap(media.matches);
+    media.addEventListener("change", updateMapLayout);
+    return () => media.removeEventListener("change", updateMapLayout);
+  }, []);
 
-  if (!route) {
-    return (
-      <div className="page">
-        <LoadingState>Loading route...</LoadingState>
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (!lightboxPhoto) return undefined;
+    function closeOnEscape(event) {
+      if (event.key === "Escape") setLightboxPhoto(null);
+    }
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [lightboxPhoto]);
 
-  const isAi = route.source === "ai";
-
-  const canEdit =
-    profile &&
-    (profile.role === "admin" || route.author_id === profile.id);
-
-  // Upload a route photo
-  async function upload(e) {
-    e.preventDefault();
-
+  async function upload(event) {
+    event.preventDefault();
     if (!file) return;
-
     setBusy(true);
     setError("");
-
     try {
-      const fd = new FormData();
-
-      fd.append("photo", file);
-      fd.append("caption", caption);
-
-      await apiUpload(`/routes/${id}/photos`, fd);
-
+      const formData = new FormData();
+      formData.append("photo", file);
+      formData.append("caption", caption);
+      await apiUpload(`/routes/${id}/photos`, formData);
       setFile(null);
       setCaption("");
-      e.target.reset();
-
+      event.target.reset();
       load();
-    } catch (err) {
-      setError(err.message);
+    } catch (uploadError) {
+      setError(uploadError.message);
     }
-
     setBusy(false);
   }
 
-  // Delete a route photo
   async function removePhoto(photoId) {
     if (!window.confirm("Delete this photo?")) return;
-
     try {
-      await api(`/routes/photos/${photoId}`, {
-        method: "DELETE",
-      });
-
+      await api(`/routes/photos/${photoId}`, { method: "DELETE" });
       load();
-    } catch (err) {
-      setError(err.message);
+    } catch (deleteError) {
+      setError(deleteError.message);
     }
   }
 
-  // Delete the entire route
   async function removeRoute() {
     if (!window.confirm("Delete this route for good?")) return;
-
     try {
-      await api(`/routes/${id}`, {
-        method: "DELETE",
-      });
-
+      await api(`/routes/${id}`, { method: "DELETE" });
       nav("/routes");
-    } catch (err) {
-      setError(err.message);
+    } catch (deleteError) {
+      setError(deleteError.message);
     }
+  }
+
+  const onPathResolved = useCallback((path) => setResolvedPath(path), []);
+  const mapPolyline = route?.polyline || (
+    resolvedPath && resolvedPath.routeId === route?.id ? resolvedPath.polyline : null
+  );
+  const map = (
+    <MapView
+      origin={route?.origin_name || ""}
+      destination={route?.destination_name || ""}
+      polyline={mapPolyline || undefined}
+      padding={desktopMap ? DESKTOP_PADDING : COMPACT_PADDING}
+    />
+  );
+
+  let panel;
+  if (error && !route) {
+    panel = <div className="route-panel-content"><p className="error" role="alert">{error}</p></div>;
+  } else if (!route) {
+    panel = (
+      <div className="route-panel-content route-panel-skeleton" role="status" aria-label="Loading route">
+        <span className="skeleton skeleton-badge" />
+        <span className="skeleton skeleton-title" />
+        <span className="skeleton skeleton-summary" />
+        <span className="skeleton skeleton-step" />
+        <span className="skeleton skeleton-step" />
+      </div>
+    );
+  } else {
+    const canEdit = profile && (profile.role === "admin" || route.author_id === profile.id);
+    const photos = route.route_photos || [];
+
+    panel = (
+      <div className="route-panel-content">
+        {error && <p className="error" role="alert">{error}</p>}
+        <RouteResult
+          route={route}
+          polyline={route.polyline || mapPolyline}
+          mode={route.path_mode || resolvedPath?.mode}
+          showMap={false}
+          canEdit={Boolean(canEdit)}
+          onDelete={removeRoute}
+          onPathResolved={onPathResolved}
+        />
+        {route.author?.username && (
+          <p className="route-author">Posted by <Link to={`/u/${route.author.username}`}>{route.author.username}</Link></p>
+        )}
+        {route.notes && <p className="route-notes">{route.notes}</p>}
+
+        <section className="route-photos" aria-labelledby="photos-heading">
+          <div className="route-section-heading">
+            <h2 id="photos-heading">Photos</h2>
+            {photos.length > 0 && <span>{photos.length}</span>}
+          </div>
+          {photos.length === 0 ? <EmptyState>No photos yet.</EmptyState> : (
+            <div className="photo-grid">
+              {photos.map((photo) => (
+                <figure key={photo.id}>
+                  <button
+                    type="button"
+                    className="photo-open-button"
+                    aria-label={`Open photo${photo.caption ? `: ${photo.caption}` : ""}`}
+                    onClick={() => setLightboxPhoto(photo)}
+                  >
+                    <img src={photo.image_url} alt={photo.caption || "Route photo"} />
+                  </button>
+                  {photo.caption && <figcaption>{photo.caption}</figcaption>}
+                  {profile && (profile.role === "admin" || photo.uploader_id === profile.id) && (
+                    <button type="button" className="feedback-action" onClick={() => removePhoto(photo.id)}>Delete photo</button>
+                  )}
+                </figure>
+              ))}
+            </div>
+          )}
+
+          {profile ? (
+            <form onSubmit={upload} className="upload-form" aria-label="Add a route photo">
+              <input
+                aria-label="Choose a route photo"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(event) => setFile(event.target.files[0])}
+              />
+              <input
+                aria-label="Photo caption"
+                placeholder="Caption (landmark, terminal, boarding point)"
+                value={caption}
+                onChange={(event) => setCaption(event.target.value)}
+              />
+              <button type="submit" disabled={busy || !file}>
+                {busy ? "Uploading..." : "Add photo"}
+              </button>
+            </form>
+          ) : (
+            <p className="feedback-login"><Link to="/login">Log in</Link> to add photos.</p>
+          )}
+        </section>
+
+        <Feedback route={route} onChange={load} />
+      </div>
+    );
   }
 
   return (
-    <div className="page">
-      <RouteResult
-        route={route}
-        polyline={route.polyline}
-        mode={route.path_mode}
-      />
-      {route.author?.username && (
-        <p>
-          Posted by{" "}
-          <Link to={`/u/${route.author.username}`}>{route.author.username}</Link>
-        </p>
-      )}
-
-      {route.notes && <p>{route.notes}</p>}
-
-      <div className="row">
-        <SaveButton routeId={route.id} />
-        
-        {profile && isAi && (
-          <Link className="btn" to={`/routes/new?from=${route.id}`}>
-            Correct this route
-          </Link>
-        )}
-
-        {canEdit && !isAi && (
-          <Link className="btn" to={`/routes/${route.id}/edit`}>
-            Edit
-          </Link>
-        )}
-
-        {canEdit && (
-          <button type="button" className="danger" onClick={removeRoute}>
-            Delete
+    <>
+      <MapShell panelLabel="Route details, photos and feedback" panel={panel} map={map} />
+      {lightboxPhoto && (
+        <div
+          className="photo-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightboxPhoto.caption || "Route photo"}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setLightboxPhoto(null);
+          }}
+        >
+          <button type="button" className="lightbox-close" aria-label="Close photo" onClick={() => setLightboxPhoto(null)}>
+            <X size={20} strokeWidth={1.75} aria-hidden="true" />
           </button>
-        )}
-      </div>
-
-      <h3>Photos</h3>
-
-      {route.route_photos.length === 0 && <EmptyState>No photos yet.</EmptyState>}
-
-      <div className="photo-grid">
-        {route.route_photos.map((p) => (
-          <figure key={p.id}>
-            <img
-              src={p.image_url}
-              alt={p.caption || "Route photo"}
-            />
-
-            {p.caption && <figcaption>{p.caption}</figcaption>}
-
-            {profile &&
-              (profile.role === "admin" ||
-                p.uploader_id === profile.id) && (
-                <button
-                  type="button"
-                  className="link"
-                  onClick={() => removePhoto(p.id)}
-                >
-                  Delete
-                </button>
-              )}
+          <figure>
+            <img src={lightboxPhoto.image_url} alt={lightboxPhoto.caption || "Route photo"} />
+            {lightboxPhoto.caption && <figcaption>{lightboxPhoto.caption}</figcaption>}
           </figure>
-        ))}
-      </div>
-
-      {profile ? (
-        <form onSubmit={upload} className="upload-form" aria-label="Add a route photo">
-          <input
-            aria-label="Choose a route photo"
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            onChange={(e) => setFile(e.target.files[0])}
-          />
-
-          <input
-            aria-label="Photo caption"
-            placeholder="Caption (landmark, terminal, boarding point)"
-            value={caption}
-            onChange={(e) => setCaption(e.target.value)}
-          />
-
-          <button type="submit" disabled={busy || !file}>
-            {busy ? "Uploading..." : "Add photo"}
-          </button>
-        </form>
-      ) : (
-        <p>
-          <Link to="/login">Log in</Link> to add photos.
-        </p>
+        </div>
       )}
-
-      <Feedback route={route} onChange={load} />
-    </div>
+    </>
   );
 }

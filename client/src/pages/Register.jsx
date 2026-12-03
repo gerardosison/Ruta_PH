@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
+import AuthBrand from "../components/AuthBrand";
+import PasswordField from "../components/PasswordField";
 
 export default function Register() {
   const nav = useNavigate();
@@ -26,17 +28,19 @@ export default function Register() {
   }
 
   return (
-    <div className="auth-box">
-      <h2>Create your Ruta PH account</h2>
+    <div className="auth-box auth-page">
+      <AuthBrand />
+      <h1>Create your account</h1>
+      <p className="auth-subtitle">Join commuters sharing local know-how.</p>
       <form onSubmit={submit} aria-label="Create account">
-        <input aria-label="Username" placeholder="Username" autoComplete="username" value={form.username} onChange={set("username")} required />
-        <input aria-label="Full name" placeholder="Full name" autoComplete="name" value={form.full_name} onChange={set("full_name")} />
-        <input aria-label="Email" type="email" placeholder="Email" autoComplete="email" value={form.email} onChange={set("email")} required />
-        <input aria-label="Password" type="password" placeholder="Password (min 8 characters)" autoComplete="new-password" value={form.password} onChange={set("password")} required />
+        <label className="field" htmlFor="register-username"><span>Username</span><input id="register-username" autoComplete="username" value={form.username} onChange={set("username")} required /></label>
+        <label className="field" htmlFor="register-full-name"><span>Full name</span><input id="register-full-name" autoComplete="name" value={form.full_name} onChange={set("full_name")} /></label>
+        <label className="field" htmlFor="register-email"><span>Email</span><input id="register-email" type="email" autoComplete="email" value={form.email} onChange={set("email")} required /></label>
+        <PasswordField id="register-password" label="Password" placeholder="At least 8 characters" autoComplete="new-password" value={form.password} onChange={set("password")} />
         {error && <p className="error" role="alert">{error}</p>}
-        <button disabled={busy}>{busy ? "Creating..." : "Register"}</button>
+        <button className="auth-submit" disabled={busy} aria-busy={busy}>{busy ? "Creating..." : "Register"}</button>
       </form>
-      <p>Already have an account? <Link to="/login">Log in</Link></p>
+      <p className="auth-links">Already have an account? <Link to="/login">Log in</Link></p>
     </div>
   );
 }

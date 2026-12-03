@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 
 let mapsPromise;
+const DEFAULT_PADDING = { top: 24, right: 24, bottom: 24, left: 24 };
+
 function loadGoogleMaps() {
   if (window.google?.maps?.importLibrary) return Promise.resolve();
   if (!mapsPromise) {
@@ -22,7 +24,12 @@ function loadGoogleMaps() {
   return mapsPromise;
 }
 
-export default function MapView({ origin, destination, polyline }) {
+export default function MapView({
+  origin,
+  destination,
+  polyline,
+  padding = DEFAULT_PADDING,
+}) {
   const ref = useRef(null);
   const [error, setError] = useState("");
 
@@ -41,24 +48,52 @@ export default function MapView({ origin, destination, polyline }) {
         const brandColor = getComputedStyle(document.documentElement)
           .getPropertyValue("--brand")
           .trim();
+        const surfaceColor = getComputedStyle(document.documentElement)
+          .getPropertyValue("--surface")
+          .trim();
 
         const map = new GMap(ref.current, {
           center: { lat: 14.5995, lng: 120.9842 }, // Manila
           zoom: 11,
           mapId: "DEMO_MAP_ID",
+          disableDefaultUI: true,
+          zoomControl: true,
+          zoomControlOptions: {
+            position: google.maps.ControlPosition.RIGHT_BOTTOM,
+          },
+          gestureHandling: "greedy",
+          mapTypeControl: false,
+          streetViewControl: false,
+          fullscreenControl: false,
         });
         const bounds = new LatLngBounds();
 
         // Draw the Google Maps route line when we have one
         if (polyline) {
           const path = encoding.decodePath(polyline);
-          new Polyline({ path, map, strokeColor: brandColor, strokeWeight: 5 });
+          new Polyline({
+            path,
+            map,
+            strokeColor: surfaceColor,
+            strokeWeight: 9,
+            clickable: false,
+            zIndex: 1,
+          });
+          new Polyline({
+            path,
+            map,
+            strokeColor: brandColor,
+            strokeWeight: 6,
+            clickable: false,
+            zIndex: 2,
+          });
           path.forEach((p) => bounds.extend(p));
         }
 
         // Pin the origin and destination
         const geocoder = new Geocoder();
         for (const [label, place] of [["A", origin], ["B", destination]]) {
+          if (!place) continue;
           try {
             const { results } = await geocoder.geocode({ address: `${place}, Philippines` });
             const loc = results[0]?.geometry.location;
@@ -73,7 +108,7 @@ export default function MapView({ origin, destination, polyline }) {
           }
         }
 
-        if (!bounds.isEmpty()) map.fitBounds(bounds, 40);
+        if (!bounds.isEmpty()) map.fitBounds(bounds, padding);
       } catch (err) {
         if (!cancelled) setError(err.message);
       }
@@ -81,7 +116,7 @@ export default function MapView({ origin, destination, polyline }) {
 
     init();
     return () => { cancelled = true; };
-  }, [origin, destination, polyline]);
+  }, [origin, destination, polyline, padding]);
 
   if (error) return <p className="error" role="alert">{error}</p>;
   return (

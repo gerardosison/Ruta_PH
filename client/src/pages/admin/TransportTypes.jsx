@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { EmptyState, LoadingState } from "../../components/StatusMessage";
+import { Check, Pencil, Power, X } from "lucide-react";
 
 export default function AdminTransportTypes() {
   const [version, setVersion] = useState(0);
@@ -132,7 +133,7 @@ export default function AdminTransportTypes() {
                       type.name
                     )}
                   </td>
-                  <td>{type.is_active ? "Active" : "Inactive"}</td>
+                  <td><span className={`badge ${type.is_active ? "admin-status-active" : "status-outdated"}`}>{type.is_active ? "Active" : "Inactive"}</span></td>
                   <td>
                     <div className="admin-actions">
                       {editingId === type.id ? (
@@ -142,28 +143,28 @@ export default function AdminTransportTypes() {
                             disabled={busy || !editingName.trim()}
                             onClick={() => saveName(type)}
                           >
-                            Save name
+                            <Check size={16} strokeWidth={1.75} aria-hidden="true" /> Save name
                           </button>
                           <button
                             type="button"
-                            className="secondary"
+                            className="admin-action-button"
                             disabled={busy}
                             onClick={() => setEditingId(null)}
                           >
-                            Cancel
+                            <X size={16} strokeWidth={1.75} aria-hidden="true" /> Cancel
                           </button>
                         </>
                       ) : (
                         <button
                           type="button"
-                          className="secondary"
+                          className="admin-action-button"
                           disabled={busy}
                           onClick={() => {
                             setEditingId(type.id);
                             setEditingName(type.name);
                           }}
                         >
-                          Rename
+                          <Pencil size={16} strokeWidth={1.75} aria-hidden="true" /> Rename
                         </button>
                       )}
                       <button
@@ -172,7 +173,7 @@ export default function AdminTransportTypes() {
                         disabled={busy}
                         onClick={() => toggleActive(type)}
                       >
-                        {type.is_active ? "Deactivate" : "Activate"}
+                        <Power size={16} strokeWidth={1.75} aria-hidden="true" /> {type.is_active ? "Deactivate" : "Activate"}
                       </button>
                     </div>
                   </td>

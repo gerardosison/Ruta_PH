@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
+import { Bookmark } from "lucide-react";
+import { Link } from "react-router-dom";
 import { api } from "../lib/api";
+import PageHeader from "../components/PageHeader";
 import RouteCard from "../components/RouteCard";
-import { EmptyState, LoadingState } from "../components/StatusMessage";
+
+function SavedRouteSkeleton() {
+  return <div className="route-card-skeleton" aria-hidden="true"><span className="skeleton" /><span className="skeleton" /><span className="skeleton" /></div>;
+}
 
 export default function Saved() {
   const [routes, setRoutes] = useState(null);
@@ -16,12 +22,19 @@ export default function Saved() {
   }, []);
 
   return (
-    <div className="page">
-      <h2>Saved routes</h2>
+    <div className="page list-page">
+      <PageHeader title="Saved routes" subtitle="Your bookmarked routes, ready when you need them." />
       {error && <p className="error" role="alert">{error}</p>}
-      {!routes && !error && <LoadingState>Loading saved routes...</LoadingState>}
-      {routes?.length === 0 && <EmptyState>You haven't saved any routes yet. Open a route and tap "Save route".</EmptyState>}
-      {routes?.map((r) => <RouteCard key={r.id} route={r} />)}
+      {!routes && !error && <div className="route-card-list">{Array.from({ length: 3 }, (_, index) => <SavedRouteSkeleton key={index} />)}</div>}
+      {routes?.length === 0 && (
+        <div className="list-empty-state">
+          <Bookmark size={24} strokeWidth={1.75} aria-hidden="true" />
+          <h2>No saved routes yet</h2>
+          <p>Save a route to keep it close for your next trip.</p>
+          <Link className="btn" to="/routes">Browse routes</Link>
+        </div>
+      )}
+      {routes?.length > 0 && <div className="route-card-list">{routes.map((route) => <RouteCard key={route.id} route={route} />)}</div>}
     </div>
   );
 }

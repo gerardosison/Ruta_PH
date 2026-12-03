@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { EmptyState, LoadingState } from "../../components/StatusMessage";
+import { Flag, MessageSquare, Route, Star, Users } from "lucide-react";
 
 const totalCards = [
-  ["users", "Users"],
-  ["routes", "Routes"],
-  ["ratings", "Ratings"],
-  ["comments", "Comments"],
-  ["open_reports", "Open reports"],
+  ["users", "Users", Users],
+  ["routes", "Routes", Route],
+  ["ratings", "Ratings", Star],
+  ["comments", "Comments", MessageSquare],
+  ["open_reports", "Open reports", Flag],
 ];
 
 export default function AdminDashboard() {
@@ -38,10 +39,11 @@ export default function AdminDashboard() {
   return (
     <div>
       <div className="admin-stat-grid">
-        {totalCards.map(([key, label]) => (
+        {totalCards.map(([key, label, Icon]) => (
           <section className="card admin-stat-card" key={key}>
-            <span>{label}</span>
             <strong>{stats.totals[key]}</strong>
+            <span>{label}</span>
+            <span className="admin-stat-icon"><Icon size={18} strokeWidth={1.75} aria-hidden="true" /></span>
           </section>
         ))}
       </div>
@@ -70,14 +72,12 @@ export default function AdminDashboard() {
         {days.map((day) => (
           <div className="admin-bar-row" key={day.date}>
             <span>{day.date}</span>
-            <div className="admin-bar-track">
+            <div className="admin-bar-track" role="img" aria-label={`${day.count} requests`}>
               <div
                 className="admin-bar"
                 style={{
                   width: `${(day.count / maxDailyCount) * 100}%`,
                 }}
-                role="img"
-                aria-label={`${day.count} requests`}
               />
             </div>
             <strong>{day.count}</strong>

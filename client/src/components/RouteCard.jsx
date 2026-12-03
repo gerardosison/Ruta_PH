@@ -1,20 +1,33 @@
 import { Link } from "react-router-dom";
+import { Circle, MapPin, Star } from "lucide-react";
 import { verificationStatus } from "../lib/status";
 
-export default function RouteCard({ route: r }) {
-  const status = verificationStatus(r);
+export default function RouteCard({ route: routeData }) {
+  const status = verificationStatus(routeData);
   return (
-    <Link to={`/routes/${r.id}`} className="card">
-      <span className={`badge ${r.source === "ai" ? "ai" : ""}`}>
-        {r.source === "ai" ? "AI-suggested (unverified)" : "Community route"}
-      </span>
-      <span className={`badge status-${status.key}`}>{status.label}</span>
-      <h3>{r.title}</h3>
-      <p>{r.origin_name} → {r.destination_name}</p>
-      <small>
-        ★ {r.rating_count ? Number(r.avg_rating).toFixed(1) : "no ratings"} · ₱{r.total_fare ?? "?"} · {r.total_minutes ?? "?"} min
-        {r.author?.username && ` · by ${r.author.username}`}
-      </small>
+    <Link to={`/routes/${routeData.id}`} className="card route-card">
+      <div className="route-card-badges">
+        <span className={`badge ${routeData.source === "ai" ? "ai" : ""}`}>
+          {routeData.source === "ai" ? "AI-suggested (unverified)" : "Community route"}
+        </span>
+        <span className={`badge status-${status.key}`}>{status.label}</span>
+      </div>
+      <h3>{routeData.title}</h3>
+      <p className="route-card-places">
+        <Circle size={12} strokeWidth={1.75} aria-hidden="true" />
+        <span>{routeData.origin_name}</span>
+        <span aria-hidden="true">→</span>
+        <MapPin size={14} strokeWidth={1.75} aria-hidden="true" />
+        <span>{routeData.destination_name}</span>
+      </p>
+      <div className="route-card-meta">
+        <span><Star size={14} strokeWidth={1.75} aria-hidden="true" /> {routeData.rating_count ? Number(routeData.avg_rating).toFixed(1) : "No ratings"}</span>
+        <i aria-hidden="true" />
+        <span>₱{routeData.total_fare ?? "?"}</span>
+        <i aria-hidden="true" />
+        <span>{routeData.total_minutes ?? "?"} min</span>
+        {routeData.author?.username && <><i aria-hidden="true" /><span>by {routeData.author.username}</span></>}
+      </div>
     </Link>
   );
 }

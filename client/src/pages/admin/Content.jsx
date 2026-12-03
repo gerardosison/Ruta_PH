@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
 import { EmptyState, LoadingState } from "../../components/StatusMessage";
+import { Eye, EyeOff, Pencil, Trash2 } from "lucide-react";
 
 const tabs = [
   ["routes", "Routes"],
@@ -110,11 +111,11 @@ export default function AdminContent() {
   return (
     <section>
       <h2>Content moderation</h2>
-      <div className="tabs" role="tablist" aria-label="Content type">
+      <div className="segmented admin-segmented" role="tablist" aria-label="Content type">
         {tabs.map(([value, label]) => (
           <button
             type="button"
-            className={`tab${tab === value ? " on" : ""}`}
+            className={`segment-button${tab === value ? " on" : ""}`}
             key={value}
             onClick={() => setTab(value)}
             role="tab"
@@ -192,28 +193,28 @@ export default function AdminContent() {
                           {item.origin_name} → {item.destination_name}
                         </small>
                       </td>
-                      <td>{item.source}</td>
-                      <td>{item.is_hidden ? "Hidden" : "Visible"}</td>
+                      <td><span className={`badge ${item.source === "ai" ? "ai" : "status-verified"}`}>{item.source}</span></td>
+                      <td><span className={`badge ${item.is_hidden ? "status-outdated" : "status-verified"}`}>{item.is_hidden ? "Hidden" : "Visible"}</span></td>
                       <td>
                         <div className="admin-actions">
                           {item.source === "community" && (
-                            <Link to={`/routes/${item.id}/edit`}>Edit</Link>
+                            <Link to={`/routes/${item.id}/edit`}><Pencil size={16} strokeWidth={1.75} aria-hidden="true" /> Edit</Link>
                           )}
                           <button
                             type="button"
-                            className="secondary"
+                            className="admin-action-button"
                             disabled={Boolean(busyId)}
                             onClick={() => setContentHidden(item)}
                           >
-                            {item.is_hidden ? "Unhide" : "Hide"}
+                            {item.is_hidden ? <><Eye size={16} strokeWidth={1.75} aria-hidden="true" /> Unhide</> : <><EyeOff size={16} strokeWidth={1.75} aria-hidden="true" /> Hide</>}
                           </button>
                           <button
                             type="button"
-                            className="danger"
+                            className="danger-outline"
                             disabled={Boolean(busyId)}
                             onClick={() => deleteContent(item)}
                           >
-                            Delete
+                            <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" /> Delete
                           </button>
                         </div>
                       </td>
@@ -224,24 +225,24 @@ export default function AdminContent() {
                       <td className="admin-content-text">{item.body}</td>
                       <td>{item.author?.username || "Unknown"}</td>
                       <td><Link to={`/routes/${item.route_id}`}>View route</Link></td>
-                      <td>{item.is_hidden ? "Hidden" : "Visible"}</td>
+                      <td><span className={`badge ${item.is_hidden ? "status-outdated" : "status-verified"}`}>{item.is_hidden ? "Hidden" : "Visible"}</span></td>
                       <td>
                         <div className="admin-actions">
                           <button
                             type="button"
-                            className="secondary"
+                            className="admin-action-button"
                             disabled={Boolean(busyId)}
                             onClick={() => setContentHidden(item)}
                           >
-                            {item.is_hidden ? "Unhide" : "Hide"}
+                            {item.is_hidden ? <><Eye size={16} strokeWidth={1.75} aria-hidden="true" /> Unhide</> : <><EyeOff size={16} strokeWidth={1.75} aria-hidden="true" /> Hide</>}
                           </button>
                           <button
                             type="button"
-                            className="danger"
+                            className="danger-outline"
                             disabled={Boolean(busyId)}
                             onClick={() => deleteContent(item)}
                           >
-                            Delete
+                            <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" /> Delete
                           </button>
                         </div>
                       </td>
@@ -260,24 +261,24 @@ export default function AdminContent() {
                       </td>
                       <td>{item.caption || "—"}</td>
                       <td><Link to={`/routes/${item.route_id}`}>View route</Link></td>
-                      <td>{item.is_hidden ? "Hidden" : "Visible"}</td>
+                      <td><span className={`badge ${item.is_hidden ? "status-outdated" : "status-verified"}`}>{item.is_hidden ? "Hidden" : "Visible"}</span></td>
                       <td>
                         <div className="admin-actions">
                           <button
                             type="button"
-                            className="secondary"
+                            className="admin-action-button"
                             disabled={Boolean(busyId)}
                             onClick={() => setContentHidden(item)}
                           >
-                            {item.is_hidden ? "Unhide" : "Hide"}
+                            {item.is_hidden ? <><Eye size={16} strokeWidth={1.75} aria-hidden="true" /> Unhide</> : <><EyeOff size={16} strokeWidth={1.75} aria-hidden="true" /> Hide</>}
                           </button>
                           <button
                             type="button"
-                            className="danger"
+                            className="danger-outline"
                             disabled={Boolean(busyId)}
                             onClick={() => deleteContent(item)}
                           >
-                            Delete
+                            <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" /> Delete
                           </button>
                         </div>
                       </td>

@@ -1,9 +1,9 @@
-
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { Star } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
-import { EmptyState, LoadingState } from "./StatusMessage";
+import { EmptyState } from "./StatusMessage";
 
 const MARKERS = [
   { value: "verified", label: "Verified" },
@@ -13,296 +13,195 @@ const MARKERS = [
 
 export default function Feedback({ route, onChange }) {
   const { profile } = useAuth();
-
   const [comments, setComments] = useState([]);
   const [commentsLoaded, setCommentsLoaded] = useState(false);
   const [mine, setMine] = useState({ stars: null, status: null });
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-
+  const [hoveredStars, setHoveredStars] = useState(0);
   const [version, setVersion] = useState(0);
-
   const isOwner = profile && route.author_id === profile.id;
   const userId = profile?.id;
 
-  // Trigger a fresh data request
-  const reload = () => setVersion((v) => v + 1);
+  const reload = () => setVersion((current) => current + 1);
 
-  // Load comments and the current user's feedback
   useEffect(() => {
     let cancelled = false;
-
     Promise.all([
       api(`/routes/${route.id}/comments`),
-      userId
-        ? api(`/routes/${route.id}/my-feedback`)
-        : Promise.resolve(null),
+      userId ? api(`/routes/${route.id}/my-feedback`) : Promise.resolve(null),
     ])
-      .then(([c, m]) => {
+      .then(([loadedComments, myFeedback]) => {
         if (cancelled) return;
-
-        setComments(c);
+        setComments(loadedComments);
         setCommentsLoaded(true);
         setError("");
-
-        if (m) {
-          setMine(m);
-        } else {
-          setMine({ stars: null, status: null });
-        }
+        setMine(myFeedback || { stars: null, status: null });
       })
-      .catch((e) => {
+      .catch((requestError) => {
         if (!cancelled) {
-          setError(e.message);
+          setError(requestError.message);
           setCommentsLoaded(true);
         }
       });
-
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [route.id, userId, version]);
 
-  // Execute an action, then refresh the feedback
-  async function run(fn, success) {
+  async function run(action, success) {
     setError("");
     setMessage("");
-
     try {
-      await fn();
-
-      if (success) {
-        setMessage(success);
-      }
-
+      await action();
+      if (success) setMessage(success);
       reload();
       await onChange?.();
-    } catch (e) {
-      setError(e.message);
+    } catch (actionError) {
+      setError(actionError.message);
     }
   }
 
-  // Submit a rating
-  const rate = (stars) =>
-    run(() =>
-      api(`/routes/${route.id}/rating`, {
-        method: "PUT",
-        body: { stars },
-      })
-    );
+  const rate = (stars) => run(() => api(`/routes/${route.id}/rating`, {
+    method: "PUT",
+    body: { stars },
+  }));
 
-  // Clicking your current marker again removes it
-  const mark = (status) =>
-    run(() =>
-      mine.status === status
-        ? api(`/routes/${route.id}/verification`, {
-            method: "DELETE",
-          })
-        : api(`/routes/${route.id}/verification`, {
-            method: "PUT",
-            body: { status },
-          })
-    );
+  const mark = (status) => run(() => mine.status === status
+    ? api(`/routes/${route.id}/verification`, { method: "DELETE" })
+    : api(`/routes/${route.id}/verification`, { method: "PUT", body: { status } }));
 
-  // Post a comment
-  const postComment = (e) => {
-    e.preventDefault();
-
+  function postComment(event) {
+    event.preventDefault();
     if (!text.trim()) return;
-
     run(async () => {
       await api(`/routes/${route.id}/comments`, {
         method: "POST",
         body: { body: text },
       });
-
       setText("");
     });
-  };
+  }
 
-  // Delete a comment
-  const removeComment = (id) => {
+  function removeComment(commentId) {
     if (!window.confirm("Delete this comment?")) return;
+    run(() => api(`/routes/comments/${commentId}`, { method: "DELETE" }));
+  }
 
-    run(() =>
-      api(`/routes/comments/${id}`, {
-        method: "DELETE",
-      })
-    );
-  };
-
-  // Report a route or comment
-  const report = (path) => {
-    const reason = window.prompt(
-      "What is wrong with this? (5 to 500 characters)"
-    );
-
+  function report(path) {
+    const reason = window.prompt("What is wrong with this? (5 to 500 characters)");
     if (!reason) return;
-
     run(
-      () =>
-        api(path, {
-          method: "POST",
-          body: { reason },
-        }),
+      () => api(path, { method: "POST", body: { reason } }),
       "Thanks, your report was sent to the admins."
     );
-  };
+  }
 
   return (
-    <div className="feedback">
-      <h3>Ratings and verification</h3>
-
-      <p>
-        ★{" "}
-        {route.rating_count
-          ? Number(route.avg_rating).toFixed(1)
-          : "No ratings yet"}
-
-        {route.rating_count > 0 &&
-          ` (${route.rating_count} rating${
-            route.rating_count > 1 ? "s" : ""
-          })`}
-
-        {" · "}
-        {route.verified_count || 0} confirmed accurate ·{" "}
-        {route.outdated_count || 0} say outdated
+    <section className="feedback">
+      <h2>Community feedback</h2>
+      <p className="feedback-summary">
+        <Star size={16} strokeWidth={1.75} fill="currentColor" aria-hidden="true" />
+        <strong>{route.rating_count ? Number(route.avg_rating).toFixed(1) : "No ratings yet"}</strong>
+        {route.rating_count > 0 && <span>({route.rating_count} ratings)</span>}
+        <span>{route.verified_count || 0} confirmed · {route.outdated_count || 0} outdated</span>
       </p>
 
       {error && <p className="error" role="alert">{error}</p>}
       {message && <p className="success" role="status">{message}</p>}
-
-      {!profile && (
-        <p>
-          <Link to="/login">Log in</Link> to rate, verify and comment.
-        </p>
-      )}
-
-      {profile && isOwner && (
-        <p>
-          <small>
-            You can't rate or verify your own route, but you can read
-            the comments below.
-          </small>
-        </p>
-      )}
+      {!profile && <p className="feedback-login"><Link to="/login">Log in</Link> to rate, verify and comment.</p>}
+      {profile && isOwner && <p className="feedback-owner-note">You can read comments but can’t rate or verify your own route.</p>}
 
       {profile && !isOwner && (
-        <>
-          <div className="stars" role="group" aria-label="Your rating">
-            {[1, 2, 3, 4, 5].map((n) => (
-              <button
-                key={n}
-                type="button"
-                className={
-                  n <= (mine.stars || 0) ? "star on" : "star"
-                }
-                onClick={() => rate(n)}
-                aria-label={`${n} star${n > 1 ? "s" : ""}`}
-              >
-                ★
-              </button>
-            ))}
-
-            <small>
-              {mine.stars
-                ? `Your rating: ${mine.stars}`
-                : "Tap to rate"}
-            </small>
+        <div className="feedback-controls">
+          <div className="stars" role="group" aria-label="Your rating" onMouseLeave={() => setHoveredStars(0)}>
+            {[1, 2, 3, 4, 5].map((number) => {
+              const selected = number <= (hoveredStars || mine.stars || 0);
+              return (
+                <button
+                  key={number}
+                  type="button"
+                  className={selected ? "star on" : "star"}
+                  onClick={() => rate(number)}
+                  onMouseEnter={() => setHoveredStars(number)}
+                  aria-label={`${number} star${number > 1 ? "s" : ""}`}
+                >
+                  <Star size={20} strokeWidth={1.75} fill={selected ? "currentColor" : "none"} aria-hidden="true" />
+                </button>
+              );
+            })}
           </div>
-
-          <div className="row">
-            {MARKERS.map((m) => (
+          <span className="feedback-rating-hint">{mine.stars ? `Your rating: ${mine.stars}` : "Tap to rate"}</span>
+          <div className="feedback-markers" aria-label="Route verification">
+            {MARKERS.map((marker) => (
               <button
-                key={m.value}
+                key={marker.value}
                 type="button"
-                className={
-                  mine.status === m.value ? "marker on" : "marker"
-                }
-                onClick={() => mark(m.value)}
+                className={`feedback-marker${mine.status === marker.value ? " on" : ""}`}
+                aria-pressed={mine.status === marker.value}
+                onClick={() => mark(marker.value)}
               >
-                {m.label}
+                {marker.label}
               </button>
             ))}
           </div>
-        </>
+        </div>
       )}
 
-      {profile && (
-        <button
-          type="button"
-          className="link"
-          onClick={() => report(`/routes/${route.id}/report`)}
-        >
-          Report this route
-        </button>
-      )}
+      {profile && <button type="button" className="feedback-action" onClick={() => report(`/routes/${route.id}/report`)}>Report this route</button>}
 
-      <h3>Comments</h3>
-
+      <h3 className="comments-heading">Comments</h3>
       {profile && (
-        <form onSubmit={postComment} className="upload-form" aria-label="Post a comment">
+        <form onSubmit={postComment} className="comment-form" aria-label="Post a comment">
           <textarea
             aria-label="Comment"
             rows={3}
             maxLength={1000}
             placeholder="Share a tip, a fare update, or a correction"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(event) => setText(event.target.value)}
           />
-
-          <button disabled={!text.trim()}>
-            Post comment
-          </button>
+          <button type="submit" disabled={!text.trim()}>Post</button>
         </form>
       )}
 
-      {!commentsLoaded && <LoadingState>Loading comments...</LoadingState>}
-      {commentsLoaded && !error && comments.length === 0 && (
-        <EmptyState>No comments yet.</EmptyState>
-      )}
-
-      {comments.map((c) => (
-        <div className="comment" key={c.id}>
-          <strong>
-            {c.author?.username ? <Link to={`/u/${c.author.username}`}>{c.author.username}</Link> : "Unknown"}
-          </strong>{" "}
-
-          <small>
-            {new Date(c.created_at).toLocaleDateString()}
-          </small>
-
-          <p>{c.body}</p>
-
-          {profile && (
-            <>
-              {(c.user_id === profile.id ||
-                profile.role === "admin") && (
-                <button
-                  type="button"
-                  className="link"
-                  onClick={() => removeComment(c.id)}
-                >
-                  Delete
-                </button>
-              )}
-
-              {c.user_id !== profile.id && (
-                <button
-                  type="button"
-                  className="link"
-                  onClick={() =>
-                    report(`/routes/comments/${c.id}/report`)
-                  }
-                >
-                  Report
-                </button>
-              )}
-            </>
-          )}
+      {!commentsLoaded && (
+        <div className="comments-skeletons" role="status" aria-label="Loading comments">
+          <span className="skeleton" />
+          <span className="skeleton" />
         </div>
-      ))}
-    </div>
+      )}
+      {commentsLoaded && !error && comments.length === 0 && <EmptyState>No comments yet.</EmptyState>}
+
+      <div className="comment-list">
+        {comments.map((comment) => (
+          <article className="comment" key={comment.id}>
+            <div className="comment-header">
+              {comment.author?.avatar_url ? (
+                <img className="comment-avatar" src={comment.author.avatar_url} alt="" />
+              ) : (
+                <span className="comment-avatar comment-avatar-fallback" aria-hidden="true">
+                  {(comment.author?.username || "?").slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <div className="comment-author-line">
+                <strong>{comment.author?.username ? <Link to={`/u/${comment.author.username}`}>{comment.author.username}</Link> : "Unknown"}</strong>
+                <small>{new Date(comment.created_at).toLocaleDateString()}</small>
+              </div>
+            </div>
+            <p>{comment.body}</p>
+            {profile && (
+              <div className="comment-actions">
+                {(comment.user_id === profile.id || profile.role === "admin") && (
+                  <button type="button" className="feedback-action" onClick={() => removeComment(comment.id)}>Delete</button>
+                )}
+                {comment.user_id !== profile.id && (
+                  <button type="button" className="feedback-action" onClick={() => report(`/routes/comments/${comment.id}/report`)}>Report</button>
+                )}
+              </div>
+            )}
+          </article>
+        ))}
+      </div>
+    </section>
   );
 }

@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
+import AuthBrand from "../components/AuthBrand";
+import PasswordField from "../components/PasswordField";
 
 export default function Login() {
   const nav = useNavigate();
@@ -20,16 +22,17 @@ export default function Login() {
   }
 
   return (
-    <div className="auth-box">
-      <h2>Log in</h2>
+    <div className="auth-box auth-page">
+      <AuthBrand />
+      <h1>Welcome back</h1>
+      <p className="auth-subtitle">Log in to find your next route.</p>
       <form onSubmit={submit} aria-label="Log in">
-        <input aria-label="Email" type="email" placeholder="Email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        <input aria-label="Password" type="password" placeholder="Password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        <label className="field" htmlFor="login-email"><span>Email</span><input id="login-email" type="email" placeholder="Email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
+        <PasswordField id="login-password" label="Password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         {error && <p className="error" role="alert">{error}</p>}
-        <button disabled={busy}>{busy ? "Logging in..." : "Log in"}</button>
+        <button className="auth-submit" disabled={busy} aria-busy={busy}>{busy ? "Logging in..." : "Log in"}</button>
       </form>
-      <p><Link to="/forgot-password">Forgot password?</Link></p>
-      <p>No account yet? <Link to="/register">Register</Link></p>
+      <p className="auth-links"><Link to="/forgot-password">Forgot password?</Link><span>No account yet? <Link to="/register">Register</Link></span></p>
     </div>
   );
 }

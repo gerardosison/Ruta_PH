@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Bookmark } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
 
@@ -28,8 +29,15 @@ export default function SaveButton({ routeId }) {
   }
 
   return (
-    <button type="button" onClick={toggle} disabled={saved === null}>
-      {saved ? "★ Saved" : "☆ Save route"}
+    <button
+      type="button"
+      className={`save-toggle${saved ? " saved" : ""}`}
+      onClick={toggle}
+      disabled={saved === null}
+      aria-pressed={Boolean(saved)}
+    >
+      <Bookmark size={18} strokeWidth={1.75} fill={saved ? "currentColor" : "none"} aria-hidden="true" />
+      <span>{saved ? "Saved" : "Save"}</span>
     </button>
   );
 }

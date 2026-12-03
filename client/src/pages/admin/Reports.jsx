@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
 import { EmptyState, LoadingState } from "../../components/StatusMessage";
+import { Check, EyeOff, X } from "lucide-react";
 
 const statuses = ["open", "resolved", "dismissed"];
 
@@ -63,12 +64,12 @@ export default function AdminReports() {
   return (
     <section>
       <h2>Reports</h2>
-      <div className="tabs" role="tablist" aria-label="Report status">
+      <div className="segmented admin-segmented" role="tablist" aria-label="Report status">
         {statuses.map((item) => (
           <button
             key={item}
             type="button"
-            className={`tab${status === item ? " on" : ""}`}
+            className={`segment-button${status === item ? " on" : ""}`}
             onClick={() => setStatus(item)}
             role="tab"
             aria-selected={status === item}
@@ -103,7 +104,7 @@ export default function AdminReports() {
             {comment && (
               <div>
                 <p><strong>Comment by {comment.author || "Unknown"}:</strong></p>
-                <p className="admin-report-comment">{comment.body}</p>
+                <p className="admin-report-comment admin-target-preview">{comment.body}</p>
                 <Link to={`/routes/${comment.route_id}`}>View route</Link>
               </div>
             )}
@@ -113,26 +114,27 @@ export default function AdminReports() {
               <div className="row">
                 <button
                   type="button"
+                  className="admin-action-button"
                   disabled={Boolean(busyId)}
                   onClick={() => updateReport(report, "resolved")}
                 >
-                  Resolve
+                  <Check size={16} strokeWidth={1.75} aria-hidden="true" /> Resolve
                 </button>
                 <button
                   type="button"
-                  className="danger"
+                  className="danger-outline"
                   disabled={Boolean(busyId)}
                   onClick={() => updateReport(report, "resolved", "hide")}
                 >
-                  Resolve and hide content
+                  <EyeOff size={16} strokeWidth={1.75} aria-hidden="true" /> Resolve and hide content
                 </button>
                 <button
                   type="button"
-                  className="secondary"
+                  className="admin-action-button"
                   disabled={Boolean(busyId)}
                   onClick={() => updateReport(report, "dismissed")}
                 >
-                  Dismiss
+                  <X size={16} strokeWidth={1.75} aria-hidden="true" /> Dismiss
                 </button>
               </div>
             )}

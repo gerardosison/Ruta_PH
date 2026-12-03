@@ -24,8 +24,8 @@ export default function UserCard({
         method: following ? "DELETE" : "POST",
       });
       onFollowChange(user.username, nextFollowing);
-    } catch (err) {
-      setError(err.message);
+    } catch (requestError) {
+      setError(requestError.message);
     } finally {
       setBusy(false);
     }
@@ -43,19 +43,15 @@ export default function UserCard({
         )}
         <span className="user-card-details">
           <strong>{user.username}</strong>
-          {user.full_name && <span>{user.full_name}</span>}
+          {user.full_name && <span className="user-card-full-name">{user.full_name}</span>}
           {user.bio && <span className="user-card-bio">{user.bio}</span>}
-          {(user.followers != null || user.routes != null) && (
-            <small>
-              {user.followers ?? 0} followers · {user.routes ?? 0} routes
-            </small>
-          )}
+          {user.followers != null && <small>{user.followers} followers</small>}
         </span>
       </Link>
       {profile && !isMe && (
         <button
           type="button"
-          className="secondary"
+          className={`follow-button${following ? " secondary" : ""}`}
           disabled={busy || !followingReady}
           onClick={toggleFollow}
         >

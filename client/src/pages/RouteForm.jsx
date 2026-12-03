@@ -1,20 +1,31 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { ArrowDown, ArrowUp, Bus, Car, Footprints, Plus, Train, Trash2, Truck } from "lucide-react";
 import { api } from "../lib/api";
 import { LoadingState } from "../components/StatusMessage";
+import PageHeader from "../components/PageHeader";
 
 const blankStep = {
   transport_type_id: "", board_at: "", alight_at: "",
   fare: "", minutes: "", landmark: "", instructions: "",
 };
 
+function VehicleIcon({ name }) {
+  const normalized = name.toLowerCase();
+  const Icon = normalized.includes("train") || normalized.includes("rail") || normalized.includes("mrt") || normalized.includes("lrt")
+    ? Train
+    : normalized.includes("walk") || normalized.includes("foot") ? Footprints
+      : normalized.includes("truck") ? Truck
+        : normalized.includes("car") || normalized.includes("taxi") ? Car : Bus;
+  return <Icon size={18} strokeWidth={1.75} aria-hidden="true" />;
+}
+
 export default function RouteForm() {
-  const { id } = useParams();                 // set when editing
+  const { id } = useParams();
   const [params] = useSearchParams();
-  const fromId = params.get("from");          // set when correcting an AI route
+  const fromId = params.get("from");
   const sourceId = id || fromId;
   const nav = useNavigate();
-
   const [types, setTypes] = useState([]);
   const [form, setForm] = useState({ title: "", origin_name: "", destination_name: "", notes: "" });
   const [steps, setSteps] = useState([{ ...blankStep }]);
@@ -33,37 +44,34 @@ export default function RouteForm() {
           destination_name: r.destination_name,
           notes: fromId ? "" : r.notes || "",
         });
-        setSteps(
-          r.route_steps.map((s) => ({
-            transport_type_id: s.transport_type_id ?? "",
-            board_at: s.board_at,
-            alight_at: s.alight_at,
-            fare: s.fare ?? "",
-            minutes: s.minutes ?? "",
-            landmark: s.landmark ?? "",
-            instructions: s.instructions ?? "",
-          }))
-        );
+        setSteps(r.route_steps.map((s) => ({
+          transport_type_id: s.transport_type_id ?? "",
+          board_at: s.board_at,
+          alight_at: s.alight_at,
+          fare: s.fare ?? "",
+          minutes: s.minutes ?? "",
+          landmark: s.landmark ?? "",
+          instructions: s.instructions ?? "",
+        })));
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, [sourceId, fromId]);
 
-  const setField = (k) => (e) => setForm({ ...form, [k]: e.target.value });
-  const setStep = (i, k, v) =>
-    setSteps(steps.map((s, idx) => (idx === i ? { ...s, [k]: v } : s)));
-  const addStep = () => steps.length < 15 && setSteps([...steps, { ...blankStep }]);
-  const removeStep = (i) => steps.length > 1 && setSteps(steps.filter((_, idx) => idx !== i));
-  const move = (i, d) => {
-    const j = i + d;
-    if (j < 0 || j >= steps.length) return;
-    const copy = [...steps];
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-    setSteps(copy);
-  };
+  const setField = (key) => (event) => setForm({ ...form, [key]: event.target.value });
+  const setStep = (index, key, value) => setSteps((current) => current.map((step, stepIndex) => (stepIndex === index ? { ...step, [key]: value } : step)));
+  const addStep = () => setSteps((current) => current.length < 15 ? [...current, { ...blankStep }] : current);
+  const removeStep = (index) => setSteps((current) => current.length > 1 ? current.filter((_, stepIndex) => stepIndex !== index) : current);
+  const move = (index, direction) => setSteps((current) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= current.length) return current;
+    const next = [...current];
+    [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
+    return next;
+  });
 
-  async function submit(e) {
-    e.preventDefault();
+  async function submit(event) {
+    event.preventDefault();
     setError("");
     setBusy(true);
     try {
@@ -79,45 +87,62 @@ export default function RouteForm() {
   }
 
   if (loading) return <div className="page"><LoadingState>Loading route form...</LoadingState></div>;
+  const title = id ? "Edit route" : fromId ? "Correct this route" : "Post a route";
 
   return (
-    <div className="page">
-      <h2>{id ? "Edit route" : fromId ? "Correct this route" : "Post a route"}</h2>
-      {fromId && <p><small>The AI steps are filled in. Fix anything that is wrong, then save it as your own route.</small></p>}
-
-      <form onSubmit={submit} className="route-form" aria-label="Route details">
-        <input aria-label="Route title" placeholder="Title (e.g. Lipa Public Market to SM Mall of Asia)" value={form.title} onChange={setField("title")} required />
-        <input aria-label="Origin" placeholder="Origin" value={form.origin_name} onChange={setField("origin_name")} required />
-        <input aria-label="Destination" placeholder="Destination" value={form.destination_name} onChange={setField("destination_name")} required />
-        <textarea aria-label="Route notes" placeholder="Notes (tips, best time to travel, warnings)" rows={3} value={form.notes} onChange={setField("notes")} />
-
-        <h3>Steps</h3>
-        {steps.map((s, i) => (
-          <div className="step-edit" key={i}>
-            <strong>Step {i + 1}</strong>
-            <select aria-label={`Step ${i + 1} vehicle`} value={s.transport_type_id} onChange={(e) => setStep(i, "transport_type_id", e.target.value)}>
-              <option value="">Choose vehicle</option>
-              {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-            <input aria-label={`Step ${i + 1} board at`} placeholder="Board at" value={s.board_at} onChange={(e) => setStep(i, "board_at", e.target.value)} required />
-            <input aria-label={`Step ${i + 1} alight at`} placeholder="Alight at (or transfer point)" value={s.alight_at} onChange={(e) => setStep(i, "alight_at", e.target.value)} required />
-            <div className="row">
-              <input aria-label={`Step ${i + 1} fare`} type="number" min="0" step="0.01" placeholder="Fare (₱)" value={s.fare} onChange={(e) => setStep(i, "fare", e.target.value)} />
-              <input aria-label={`Step ${i + 1} minutes`} type="number" min="0" placeholder="Minutes" value={s.minutes} onChange={(e) => setStep(i, "minutes", e.target.value)} />
-            </div>
-            <input aria-label={`Step ${i + 1} landmark`} placeholder="Landmark near the boarding point" value={s.landmark} onChange={(e) => setStep(i, "landmark", e.target.value)} />
-            <textarea aria-label={`Step ${i + 1} instructions`} placeholder="Instructions (what to tell the driver, what signboard to look for)" rows={2} value={s.instructions} onChange={(e) => setStep(i, "instructions", e.target.value)} />
-            <div className="row">
-              <button type="button" aria-label={`Move step ${i + 1} up`} onClick={() => move(i, -1)}>↑</button>
-              <button type="button" aria-label={`Move step ${i + 1} down`} onClick={() => move(i, 1)}>↓</button>
-              <button type="button" className="danger" onClick={() => removeStep(i)}>Remove step</button>
-            </div>
+    <div className="page route-editor-page">
+      <PageHeader title={title} subtitle="Add the details commuters need to follow your route." />
+      {fromId && <p className="route-correction-note">The AI steps are filled in. Fix anything that is wrong, then save it as your own route.</p>}
+      <form onSubmit={submit} className="route-form route-editor-form" aria-label="Route details">
+        <section className="card route-form-section" aria-labelledby="route-details-heading">
+          <h2 id="route-details-heading">Route details</h2>
+          <label className="field" htmlFor="route-title"><span>Route title</span><input id="route-title" placeholder="e.g. Lipa Public Market to SM Mall of Asia" value={form.title} onChange={setField("title")} required /></label>
+          <div className="route-place-fields">
+            <label className="field" htmlFor="route-origin"><span>Origin</span><input id="route-origin" value={form.origin_name} onChange={setField("origin_name")} required /></label>
+            <label className="field" htmlFor="route-destination"><span>Destination</span><input id="route-destination" value={form.destination_name} onChange={setField("destination_name")} required /></label>
           </div>
-        ))}
-        <button type="button" onClick={addStep}>+ Add step</button>
-
-        {error && <p className="error" role="alert">{error}</p>}
-        <button disabled={busy}>{busy ? "Saving..." : "Save route"}</button>
+          <label className="field" htmlFor="route-notes"><span>Notes <small>(optional)</small></span><textarea id="route-notes" placeholder="Tips, best time to travel, or warnings" rows={3} value={form.notes} onChange={setField("notes")} /></label>
+        </section>
+        <section className="card route-form-section" aria-labelledby="route-steps-heading">
+          <div className="route-section-heading"><div><h2 id="route-steps-heading">Steps</h2><p>Add each vehicle or walking segment in order.</p></div></div>
+          <div className="route-step-list">
+            {steps.map((step, index) => {
+              const selectedType = types.find((type) => String(type.id) === String(step.transport_type_id));
+              return (
+                <article className="step-edit" key={index}>
+                  <header className="step-edit-header">
+                    <span className="step-number">{index + 1}</span>
+                    <label className="field step-vehicle-field" htmlFor={`step-${index}-vehicle`}>
+                      <span>Vehicle</span>
+                      <span className="vehicle-select-wrap"><VehicleIcon name={selectedType?.name || "Bus"} /><select id={`step-${index}-vehicle`} value={step.transport_type_id} onChange={(event) => setStep(index, "transport_type_id", event.target.value)}><option value="">Choose vehicle</option>{types.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}</select></span>
+                    </label>
+                    <div className="step-toolbar">
+                      <button type="button" className="step-icon-button" aria-label={`Move step ${index + 1} up`} title="Move up" disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp size={18} strokeWidth={1.75} aria-hidden="true" /></button>
+                      <button type="button" className="step-icon-button" aria-label={`Move step ${index + 1} down`} title="Move down" disabled={index === steps.length - 1} onClick={() => move(index, 1)}><ArrowDown size={18} strokeWidth={1.75} aria-hidden="true" /></button>
+                      <button type="button" className="step-icon-button step-remove" aria-label={`Remove step ${index + 1}`} title="Remove step" disabled={steps.length === 1} onClick={() => removeStep(index)}><Trash2 size={18} strokeWidth={1.75} aria-hidden="true" /></button>
+                    </div>
+                  </header>
+                  <div className="route-place-fields">
+                    <label className="field" htmlFor={`step-${index}-board`}><span>Board at</span><input id={`step-${index}-board`} value={step.board_at} onChange={(event) => setStep(index, "board_at", event.target.value)} required /></label>
+                    <label className="field" htmlFor={`step-${index}-alight`}><span>Get off at</span><input id={`step-${index}-alight`} value={step.alight_at} onChange={(event) => setStep(index, "alight_at", event.target.value)} required /></label>
+                  </div>
+                  <div className="route-place-fields">
+                    <label className="field" htmlFor={`step-${index}-fare`}><span>Fare <small>(optional)</small></span><input id={`step-${index}-fare`} type="number" min="0" step="0.01" placeholder="₱" value={step.fare} onChange={(event) => setStep(index, "fare", event.target.value)} /></label>
+                    <label className="field" htmlFor={`step-${index}-minutes`}><span>Minutes <small>(optional)</small></span><input id={`step-${index}-minutes`} type="number" min="0" placeholder="Duration" value={step.minutes} onChange={(event) => setStep(index, "minutes", event.target.value)} /></label>
+                  </div>
+                  <label className="field" htmlFor={`step-${index}-landmark`}><span>Landmark <small>(optional)</small></span><input id={`step-${index}-landmark`} placeholder="Near the boarding point" value={step.landmark} onChange={(event) => setStep(index, "landmark", event.target.value)} /></label>
+                  <label className="field" htmlFor={`step-${index}-instructions`}><span>Instructions <small>(optional)</small></span><textarea id={`step-${index}-instructions`} placeholder="What to tell the driver or look for" rows={2} value={step.instructions} onChange={(event) => setStep(index, "instructions", event.target.value)} /></label>
+                </article>
+              );
+            })}
+          </div>
+          <button type="button" className="add-route-step" disabled={steps.length >= 15} onClick={addStep}><Plus size={18} strokeWidth={1.75} aria-hidden="true" /> Add step</button>
+        </section>
+        {error && <p className="error route-form-error" role="alert">{error}</p>}
+        <div className="route-form-action-bar">
+          <button type="button" className="btn-secondary" onClick={() => nav(-1)}>Cancel</button>
+          <button className="btn" disabled={busy} aria-busy={busy}>{busy ? "Saving..." : "Save route"}</button>
+        </div>
       </form>
     </div>
   );

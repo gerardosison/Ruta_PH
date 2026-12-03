@@ -73,7 +73,7 @@ export default function AdminAiUsage() {
                   <td>{log.origin}</td>
                   <td>{log.destination}</td>
                   <td>{log.cache_hit ? "Yes" : "No"}</td>
-                  <td>{log.status}</td>
+                  <td><span className={`badge ${log.status === "ok" ? "admin-status-active" : log.status === "error" ? "status-outdated" : "admin-status-warned"}`}>{log.status}</span></td>
                 </tr>
               ))}
             </tbody>

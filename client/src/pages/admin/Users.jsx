@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import { EmptyState, LoadingState } from "../../components/StatusMessage";
+import { Bell, Bot, LockKeyhole, LockKeyholeOpen } from "lucide-react";
 
 function formatDate(value) {
   return value ? new Date(value).toLocaleString() : "Until lifted";
@@ -163,49 +164,45 @@ export default function AdminUsers() {
                       )}
                       {user.role === "admin" && <span className="badge">Admin</span>}
                     </td>
-                    <td>{user.warning_count ?? 0}</td>
-                    <td>
-                      {user.is_suspended
-                        ? `Suspended · ${formatDate(user.suspended_until)}`
-                        : "Active"}
-                    </td>
-                    <td>{user.ai_daily_limit ?? "Default"}</td>
+                    <td><span className={`badge ${(user.warning_count ?? 0) > 0 ? "admin-status-warned" : ""}`}>{user.warning_count ?? 0} warnings</span></td>
+                    <td>{user.is_suspended ? <span className="badge admin-status-suspended">Suspended - {formatDate(user.suspended_until)}</span> : <span className="badge admin-status-active">Active</span>}</td>
+                    <td><span className="badge">{user.ai_daily_limit ?? "Default"}</span></td>
                     <td>
                       <div className="admin-actions">
                         <button
                           type="button"
-                          className="secondary"
+                          className="admin-action-button"
                           disabled={disabled || Boolean(busyId)}
                           onClick={() => warn(user)}
                         >
-                          Warn
+                          <Bell size={16} strokeWidth={1.75} aria-hidden="true" /> Warn
                         </button>
                         {user.is_suspended ? (
                           <button
                             type="button"
-                            className="secondary"
+                            className="admin-action-button"
                             disabled={disabled || Boolean(busyId)}
                             onClick={() => unsuspend(user)}
                           >
-                            Unsuspend
+                            <LockKeyholeOpen size={16} strokeWidth={1.75} aria-hidden="true" /> Unsuspend
                           </button>
                         ) : (
                           <button
                             type="button"
-                            className="secondary"
+                            className="admin-action-button"
                             disabled={disabled || Boolean(busyId)}
                             onClick={() => suspend(user)}
                           >
-                            Suspend
+                            <LockKeyhole size={16} strokeWidth={1.75} aria-hidden="true" /> Suspend
                           </button>
                         )}
                         <button
                           type="button"
-                          className="secondary"
+                          className="admin-action-button"
                           disabled={disabled || Boolean(busyId)}
                           onClick={() => setAiLimit(user)}
                         >
-                          Set AI limit
+                          <Bot size={16} strokeWidth={1.75} aria-hidden="true" /> Set AI limit
                         </button>
                       </div>
                     </td>
