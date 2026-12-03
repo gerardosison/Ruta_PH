@@ -1,3 +1,4 @@
+/* global google */
 import { useEffect, useRef, useState } from "react";
 
 let mapsPromise;
@@ -31,13 +32,15 @@ export default function MapView({ origin, destination, polyline }) {
     async function init() {
       try {
         await loadGoogleMaps();
-        /* global google */
         const { Map: GMap, Polyline } = await google.maps.importLibrary("maps");
         const { LatLngBounds } = await google.maps.importLibrary("core");
         const { AdvancedMarkerElement } = await google.maps.importLibrary("marker");
         const { Geocoder } = await google.maps.importLibrary("geocoding");
         const { encoding } = await google.maps.importLibrary("geometry");
         if (cancelled || !ref.current) return;
+        const brandColor = getComputedStyle(document.documentElement)
+          .getPropertyValue("--brand")
+          .trim();
 
         const map = new GMap(ref.current, {
           center: { lat: 14.5995, lng: 120.9842 }, // Manila
@@ -49,7 +52,7 @@ export default function MapView({ origin, destination, polyline }) {
         // Draw the Google Maps route line when we have one
         if (polyline) {
           const path = encoding.decodePath(polyline);
-          new Polyline({ path, map, strokeColor: "#0b5d3b", strokeWeight: 5 });
+          new Polyline({ path, map, strokeColor: brandColor, strokeWeight: 5 });
           path.forEach((p) => bounds.extend(p));
         }
 
@@ -61,9 +64,8 @@ export default function MapView({ origin, destination, polyline }) {
             const loc = results[0]?.geometry.location;
             if (!loc) continue;
             const pin = document.createElement("div");
+            pin.className = "map-marker";
             pin.textContent = label;
-            pin.style.cssText =
-              "background:#0b5d3b;color:#fff;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:bold;";
             new AdvancedMarkerElement({ map, position: loc, content: pin, title: place });
             bounds.extend(loc);
           } catch {
@@ -81,6 +83,13 @@ export default function MapView({ origin, destination, polyline }) {
     return () => { cancelled = true; };
   }, [origin, destination, polyline]);
 
-  if (error) return <p className="error">{error}</p>;
-  return <div ref={ref} className="map-box" />;
+  if (error) return <p className="error" role="alert">{error}</p>;
+  return (
+    <div
+      ref={ref}
+      className="map-box"
+      role="region"
+      aria-label={`Interactive map from ${origin} to ${destination}`}
+    />
+  );
 }

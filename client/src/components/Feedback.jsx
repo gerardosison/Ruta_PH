@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
+import { EmptyState, LoadingState } from "./StatusMessage";
 
 const MARKERS = [
   { value: "verified", label: "Verified" },
@@ -14,6 +15,7 @@ export default function Feedback({ route, onChange }) {
   const { profile } = useAuth();
 
   const [comments, setComments] = useState([]);
+  const [commentsLoaded, setCommentsLoaded] = useState(false);
   const [mine, setMine] = useState({ stars: null, status: null });
   const [text, setText] = useState("");
   const [error, setError] = useState("");
@@ -41,6 +43,8 @@ export default function Feedback({ route, onChange }) {
         if (cancelled) return;
 
         setComments(c);
+        setCommentsLoaded(true);
+        setError("");
 
         if (m) {
           setMine(m);
@@ -51,6 +55,7 @@ export default function Feedback({ route, onChange }) {
       .catch((e) => {
         if (!cancelled) {
           setError(e.message);
+          setCommentsLoaded(true);
         }
       });
 
@@ -165,8 +170,8 @@ export default function Feedback({ route, onChange }) {
         {route.outdated_count || 0} say outdated
       </p>
 
-      {error && <p className="error">{error}</p>}
-      {message && <p className="success">{message}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {message && <p className="success" role="status">{message}</p>}
 
       {!profile && (
         <p>
@@ -185,7 +190,7 @@ export default function Feedback({ route, onChange }) {
 
       {profile && !isOwner && (
         <>
-          <div className="stars" aria-label="Your rating">
+          <div className="stars" role="group" aria-label="Your rating">
             {[1, 2, 3, 4, 5].map((n) => (
               <button
                 key={n}
@@ -237,8 +242,9 @@ export default function Feedback({ route, onChange }) {
       <h3>Comments</h3>
 
       {profile && (
-        <form onSubmit={postComment} className="upload-form">
+        <form onSubmit={postComment} className="upload-form" aria-label="Post a comment">
           <textarea
+            aria-label="Comment"
             rows={3}
             maxLength={1000}
             placeholder="Share a tip, a fare update, or a correction"
@@ -252,7 +258,10 @@ export default function Feedback({ route, onChange }) {
         </form>
       )}
 
-      {comments.length === 0 && <p>No comments yet.</p>}
+      {!commentsLoaded && <LoadingState>Loading comments...</LoadingState>}
+      {commentsLoaded && !error && comments.length === 0 && (
+        <EmptyState>No comments yet.</EmptyState>
+      )}
 
       {comments.map((c) => (
         <div className="comment" key={c.id}>

@@ -22,10 +22,10 @@ export default function Login() {
   return (
     <div className="auth-box">
       <h2>Log in</h2>
-      <form onSubmit={submit}>
-        <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-        {error && <p className="error">{error}</p>}
+      <form onSubmit={submit} aria-label="Log in">
+        <input aria-label="Email" type="email" placeholder="Email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        <input aria-label="Password" type="password" placeholder="Password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        {error && <p className="error" role="alert">{error}</p>}
         <button disabled={busy}>{busy ? "Logging in..." : "Log in"}</button>
       </form>
       <p><Link to="/forgot-password">Forgot password?</Link></p>

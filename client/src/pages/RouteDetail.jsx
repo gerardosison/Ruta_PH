@@ -3,10 +3,10 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api, apiUpload } from "../lib/api";
-import MapView from "../components/MapView";
+import RouteResult from "../components/RouteResult";
 import Feedback from "../components/Feedback";
-import { verificationStatus } from "../lib/status";
 import SaveButton from "../components/SaveButton";
+import { EmptyState, LoadingState } from "../components/StatusMessage";
 
 export default function RouteDetail() {
   const { id } = useParams();
@@ -49,7 +49,7 @@ export default function RouteDetail() {
   if (error) {
     return (
       <div className="page">
-        <p className="error">{error}</p>
+        <p className="error" role="alert">{error}</p>
       </div>
     );
   }
@@ -57,7 +57,7 @@ export default function RouteDetail() {
   if (!route) {
     return (
       <div className="page">
-        <p>Loading...</p>
+        <LoadingState>Loading route...</LoadingState>
       </div>
     );
   }
@@ -127,81 +127,21 @@ export default function RouteDetail() {
     }
   }
 
-  const status = verificationStatus(route);
-
   return (
     <div className="page">
-      <span className={`badge ${isAi ? "ai" : ""}`}>
-        {isAi ? "AI-suggested (unverified)" : "Community route"}
-      </span>
-
-      <span className={`badge status-${status.key}`}>
-        {status.label}
-      </span>
-
-      <h2>{route.title}</h2>
-
-      <p>
-        {route.origin_name} → {route.destination_name}
-      </p>
-
-      <small>
-        ₱{route.total_fare ?? "?"} · {route.total_minutes ?? "?"} min
-        {route.author?.username && (
-          <> · posted by <Link to={`/u/${route.author.username}`}>{route.author.username}</Link></>
-        )}
-
-      </small>
-
-      <MapView
-        key={route.id}
-        origin={route.origin_name}
-        destination={route.destination_name}
+      <RouteResult
+        route={route}
+        polyline={route.polyline}
+        mode={route.path_mode}
       />
+      {route.author?.username && (
+        <p>
+          Posted by{" "}
+          <Link to={`/u/${route.author.username}`}>{route.author.username}</Link>
+        </p>
+      )}
 
       {route.notes && <p>{route.notes}</p>}
-
-      <h3>Steps</h3>
-
-      <ol>
-        {route.route_steps.map((s) => (
-          <li key={s.id}>
-            <b>{s.transport_type?.name || "Vehicle not set"}</b>:{" "}
-            {s.board_at} → {s.alight_at}
-
-            {s.fare != null && ` · ₱${s.fare}`}
-            {s.minutes != null && ` · ${s.minutes} min`}
-
-            {s.landmark && (
-              <>
-                <br />
-                <small>Landmark: {s.landmark}</small>
-              </>
-            )}
-
-            {s.instructions && (
-              <>
-                <br />
-                <small>{s.instructions}</small>
-              </>
-            )}
-
-            {s.source !== "user" && (
-              <>
-                <br />
-                <small>
-                  Source:{" "}
-                  {s.source === "google_maps"
-                    ? "Google Maps"
-                    : "AI knowledge"}
-
-                  {s.confidence && ` (${s.confidence} confidence)`}
-                </small>
-              </>
-            )}
-          </li>
-        ))}
-      </ol>
 
       <div className="row">
         <SaveButton routeId={route.id} />
@@ -219,7 +159,7 @@ export default function RouteDetail() {
         )}
 
         {canEdit && (
-          <button className="danger" onClick={removeRoute}>
+          <button type="button" className="danger" onClick={removeRoute}>
             Delete
           </button>
         )}
@@ -227,7 +167,7 @@ export default function RouteDetail() {
 
       <h3>Photos</h3>
 
-      {route.route_photos.length === 0 && <p>No photos yet.</p>}
+      {route.route_photos.length === 0 && <EmptyState>No photos yet.</EmptyState>}
 
       <div className="photo-grid">
         {route.route_photos.map((p) => (
@@ -243,6 +183,7 @@ export default function RouteDetail() {
               (profile.role === "admin" ||
                 p.uploader_id === profile.id) && (
                 <button
+                  type="button"
                   className="link"
                   onClick={() => removePhoto(p.id)}
                 >
@@ -254,20 +195,22 @@ export default function RouteDetail() {
       </div>
 
       {profile ? (
-        <form onSubmit={upload} className="upload-form">
+        <form onSubmit={upload} className="upload-form" aria-label="Add a route photo">
           <input
+            aria-label="Choose a route photo"
             type="file"
             accept="image/jpeg,image/png,image/webp"
             onChange={(e) => setFile(e.target.files[0])}
           />
 
           <input
+            aria-label="Photo caption"
             placeholder="Caption (landmark, terminal, boarding point)"
             value={caption}
             onChange={(e) => setCaption(e.target.value)}
           />
 
-          <button disabled={busy || !file}>
+          <button type="submit" disabled={busy || !file}>
             {busy ? "Uploading..." : "Add photo"}
           </button>
         </form>

@@ -19,9 +19,9 @@ export default function ResetPassword() {
   return (
     <div className="auth-box">
       <h2>Choose a new password</h2>
-      <form onSubmit={submit}>
-        <input type="password" placeholder="New password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-        {error && <p className="error">{error}</p>}
+      <form onSubmit={submit} aria-label="Choose a new password">
+        <input aria-label="New password" type="password" placeholder="New password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        {error && <p className="error" role="alert">{error}</p>}
         <button>Update password</button>
       </form>
     </div>

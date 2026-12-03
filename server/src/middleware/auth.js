@@ -13,7 +13,9 @@ export async function requireAuth(req, res, next) {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("*")
+    .select(
+      "id, username, full_name, bio, avatar_url, role, warning_count, is_suspended, suspended_until, ai_daily_limit, created_at"
+    )
     .eq("id", data.user.id)
     .single();
 

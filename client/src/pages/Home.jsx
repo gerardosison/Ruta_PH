@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
 import RouteCard from "../components/RouteCard";
+import { EmptyState, LoadingState } from "../components/StatusMessage";
 
 const SECTIONS = [
   ["top_rated", "Top rated"],
@@ -37,29 +38,29 @@ export default function Home() {
         <Link to="/search">Find a route</Link>
       </p>
 
-      <div className="tabs">
-        <button className={tab === "home" ? "tab on" : "tab"} onClick={() => setTab("home")}>Home</button>
+      <div className="tabs" role="tablist" aria-label="Route feed">
+        <button type="button" role="tab" aria-selected={tab === "home"} className={tab === "home" ? "tab on" : "tab"} onClick={() => setTab("home")}>Home</button>
         {session && (
-          <button className={tab === "following" ? "tab on" : "tab"} onClick={() => setTab("following")}>Following</button>
+          <button type="button" role="tab" aria-selected={tab === "following"} className={tab === "following" ? "tab on" : "tab"} onClick={() => setTab("following")}>Following</button>
         )}
       </div>
 
-      {loading && <p>Loading...</p>}
-      {feed.error && !loading && <p className="error">{feed.error}</p>}
+      {loading && <LoadingState>Loading routes...</LoadingState>}
+      {feed.error && !loading && <p className="error" role="alert">{feed.error}</p>}
 
       {!loading && empty && (
-        <p>
+        <EmptyState>
           {tab === "following"
-            ? "Nothing here yet. Follow commuters from their profile pages to see their routes."
+            ? <>Nothing here yet. <Link to="/people">Find commuters to follow</Link> and see their routes here.</>
             : "No routes yet. Be the first to post one!"}
-        </p>
+        </EmptyState>
       )}
 
       {!loading && feed.data && !empty &&
         SECTIONS.map(([key, title]) => (
           <section key={key}>
             <h3>{title}</h3>
-            {feed.data[key].length === 0 && <p><small>Nothing yet.</small></p>}
+            {feed.data[key].length === 0 && <EmptyState>Nothing yet.</EmptyState>}
             {feed.data[key].map((r) => <RouteCard key={r.id} route={r} />)}
           </section>
         ))}

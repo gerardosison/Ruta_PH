@@ -1,0 +1,40 @@
+[
+  {
+    "author_username": "",
+    "title": "REPLACE ME - Route 1",
+    "origin_name": "",
+    "destination_name": "",
+    "notes": "",
+    "verified_on": "YYYY-MM-DD",
+    "steps": [
+      {
+        "vehicle": "",
+        "board_at": "",
+        "alight_at": "",
+        "fare": null,
+        "minutes": null,
+        "landmark": "",
+        "instructions": ""
+      }
+    ]
+  },
+  {
+    "author_username": "",
+    "title": "REPLACE ME - Route 2",
+    "origin_name": "",
+    "destination_name": "",
+    "notes": "",
+    "verified_on": "YYYY-MM-DD",
+    "steps": [
+      {
+        "vehicle": "",
+        "board_at": "",
+        "alight_at": "",
+        "fare": null,
+        "minutes": null,
+        "landmark": "",
+        "instructions": ""
+      }
+    ]
+  }
+]

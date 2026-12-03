@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import RouteCard from "../components/RouteCard";
+import { EmptyState, LoadingState } from "../components/StatusMessage";
 
 export default function Saved() {
   const [routes, setRoutes] = useState(null);
@@ -17,9 +18,9 @@ export default function Saved() {
   return (
     <div className="page">
       <h2>Saved routes</h2>
-      {error && <p className="error">{error}</p>}
-      {!routes && !error && <p>Loading...</p>}
-      {routes?.length === 0 && <p>You haven't saved any routes yet. Open a route and tap "Save route".</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {!routes && !error && <LoadingState>Loading saved routes...</LoadingState>}
+      {routes?.length === 0 && <EmptyState>You haven't saved any routes yet. Open a route and tap "Save route".</EmptyState>}
       {routes?.map((r) => <RouteCard key={r.id} route={r} />)}
     </div>
   );

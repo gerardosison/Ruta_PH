@@ -28,12 +28,12 @@ export default function Register() {
   return (
     <div className="auth-box">
       <h2>Create your Ruta PH account</h2>
-      <form onSubmit={submit}>
-        <input placeholder="Username" value={form.username} onChange={set("username")} required />
-        <input placeholder="Full name" value={form.full_name} onChange={set("full_name")} />
-        <input type="email" placeholder="Email" value={form.email} onChange={set("email")} required />
-        <input type="password" placeholder="Password (min 8 characters)" value={form.password} onChange={set("password")} required />
-        {error && <p className="error">{error}</p>}
+      <form onSubmit={submit} aria-label="Create account">
+        <input aria-label="Username" placeholder="Username" autoComplete="username" value={form.username} onChange={set("username")} required />
+        <input aria-label="Full name" placeholder="Full name" autoComplete="name" value={form.full_name} onChange={set("full_name")} />
+        <input aria-label="Email" type="email" placeholder="Email" autoComplete="email" value={form.email} onChange={set("email")} required />
+        <input aria-label="Password" type="password" placeholder="Password (min 8 characters)" autoComplete="new-password" value={form.password} onChange={set("password")} required />
+        {error && <p className="error" role="alert">{error}</p>}
         <button disabled={busy}>{busy ? "Creating..." : "Register"}</button>
       </form>
       <p>Already have an account? <Link to="/login">Log in</Link></p>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
+import { LoadingState } from "../components/StatusMessage";
 
 function ProfileForm({ profile, refreshProfile }) {
   const [form, setForm] = useState({
@@ -29,12 +30,12 @@ function ProfileForm({ profile, refreshProfile }) {
   return (
     <div className="auth-box">
       <h2>My profile</h2>
-      <form onSubmit={save}>
-        <input placeholder="Username" value={form.username} onChange={set("username")} required />
-        <input placeholder="Full name" value={form.full_name} onChange={set("full_name")} />
-        <textarea placeholder="Bio" value={form.bio} onChange={set("bio")} rows={4} />
-        {error && <p className="error">{error}</p>}
-        {message && <p className="success">{message}</p>}
+      <form onSubmit={save} aria-label="Edit profile">
+        <input aria-label="Username" placeholder="Username" autoComplete="username" value={form.username} onChange={set("username")} required />
+        <input aria-label="Full name" placeholder="Full name" autoComplete="name" value={form.full_name} onChange={set("full_name")} />
+        <textarea aria-label="Bio" placeholder="Bio" value={form.bio} onChange={set("bio")} rows={4} />
+        {error && <p className="error" role="alert">{error}</p>}
+        {message && <p className="success" role="status">{message}</p>}
         <button>Save</button>
       </form>
     </div>
@@ -43,6 +44,6 @@ function ProfileForm({ profile, refreshProfile }) {
 
 export default function Profile() {
   const { profile, refreshProfile } = useAuth();
-  if (!profile) return <p>Loading profile...</p>;
+  if (!profile) return <div className="page"><LoadingState>Loading profile...</LoadingState></div>;
   return <ProfileForm profile={profile} refreshProfile={refreshProfile} />;
 }

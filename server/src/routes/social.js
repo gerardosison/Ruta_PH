@@ -1,8 +1,10 @@
 import { Router } from "express";
 import { supabase } from "../supabaseClient.js";
 import { requireAuth } from "../middleware/auth.js";
+import { validateUuidParam } from "../middleware/validateUuidParam.js";
 
 const router = Router();
+router.param("id", validateUuidParam);
 
 const FIELDS =
   "id, title, origin_name, destination_name, source, total_fare, total_minutes, avg_rating, rating_count, verified_count, outdated_count, created_at, author_id, is_hidden, author:profiles!routes_author_id_fkey(username)";
@@ -18,6 +20,178 @@ async function profileByUsername(username) {
     .from("profiles").select("id, username").eq("username", username).maybeSingle();
   return data;
 }
+
+function activeProfileFilter(query) {
+  const now = new Date().toISOString();
+  return query.or(
+    `is_suspended.is.null,is_suspended.eq.false,and(is_suspended.eq.true,suspended_until.lte.${now})`
+  );
+}
+
+async function addProfileCounts(profiles) {
+  return Promise.all(
+    profiles.map(async (profile) => {
+      const [followers, routes] = await Promise.all([
+        supabase
+          .from("follows")
+          .select("follower_id", { count: "exact", head: true })
+          .eq("following_id", profile.id),
+        supabase
+          .from("routes")
+          .select("id", { count: "exact", head: true })
+          .eq("author_id", profile.id)
+          .eq("is_hidden", false),
+      ]);
+
+      if (followers.error) throw followers.error;
+      if (routes.error) throw routes.error;
+
+      return {
+        username: profile.username,
+        full_name: profile.full_name,
+        avatar_url: profile.avatar_url,
+        bio: profile.bio,
+        followers: followers.count || 0,
+        routes: routes.count || 0,
+      };
+    })
+  );
+}
+
+async function profilesForIds(ids) {
+  if (!ids.length) return { data: [], error: null };
+  return supabase
+    .from("profiles")
+    .select("id, username, full_name, avatar_url")
+    .in("id", ids);
+}
+
+// ---------- People discovery ----------
+router.get("/users", async (req, res) => {
+  const term = String(req.query.q || "")
+    .replace(/[%(),]/g, "")
+    .trim();
+  if (term.length < 2) {
+    return res.status(400).json({ error: "Enter at least 2 characters" });
+  }
+
+  const pattern = `%${term.replace(/_/g, "\\_")}%`;
+  const now = new Date().toISOString();
+  const activeConditions = [
+    "is_suspended.is.null",
+    "is_suspended.eq.false",
+    `and(is_suspended.eq.true,suspended_until.lte.${now})`,
+  ];
+  const searchConditions = ["username", "full_name"].flatMap((field) =>
+    activeConditions.map(
+      (condition) => `and(${field}.ilike.${pattern},${condition})`
+    )
+  );
+
+  try {
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("id, username, full_name, avatar_url, bio")
+      .or(searchConditions.join(","))
+      .order("username")
+      .limit(20);
+
+    if (error) {
+      console.error("People search failed");
+      return res.status(500).json({ error: "Could not search commuters" });
+    }
+
+    return res.json(await addProfileCounts(data || []));
+  } catch (error) {
+    console.error("People search failed");
+    return res.status(500).json({ error: "Could not search commuters" });
+  }
+});
+
+router.get("/users/suggested", requireAuth, async (req, res) => {
+  try {
+    const { data: routes, error: routesError } = await supabase
+      .from("routes")
+      .select("author_id")
+      .eq("source", "community")
+      .eq("is_hidden", false)
+      .not("author_id", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(100);
+    if (routesError) {
+      console.error("Suggested commuters query failed");
+      return res.status(500).json({ error: "Could not load suggestions" });
+    }
+
+    const authorCounts = new Map();
+    for (const route of routes || []) {
+      authorCounts.set(
+        route.author_id,
+        (authorCounts.get(route.author_id) || 0) + 1
+      );
+    }
+    const rankedIds = [...authorCounts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([id]) => id);
+    if (!rankedIds.length) return res.json([]);
+
+    const { data: follows, error: followsError } = await supabase
+      .from("follows")
+      .select("following_id")
+      .eq("follower_id", req.user.id);
+    if (followsError) {
+      console.error("Suggested commuters query failed");
+      return res.status(500).json({ error: "Could not load suggestions" });
+    }
+
+    const excludedIds = new Set([
+      req.user.id,
+      ...(follows || []).map((follow) => follow.following_id),
+    ]);
+    const candidates = rankedIds.filter((id) => !excludedIds.has(id));
+    if (!candidates.length) return res.json([]);
+
+    const { data: profiles, error: profilesError } = await activeProfileFilter(
+      supabase
+        .from("profiles")
+        .select("id, username, full_name, avatar_url, bio")
+        .in("id", candidates)
+        .eq("role", "commuter")
+    );
+    if (profilesError) {
+      console.error("Suggested commuters query failed");
+      return res.status(500).json({ error: "Could not load suggestions" });
+    }
+
+    const byId = new Map((profiles || []).map((profile) => [profile.id, profile]));
+    const ordered = candidates
+      .map((id) => byId.get(id))
+      .filter(Boolean)
+      .slice(0, 8);
+    return res.json(await addProfileCounts(ordered));
+  } catch (error) {
+    console.error("Suggested commuters query failed");
+    return res.status(500).json({ error: "Could not load suggestions" });
+  }
+});
+
+router.get("/me/following", requireAuth, async (req, res) => {
+  const { data: follows, error: followsError } = await supabase
+    .from("follows")
+    .select("following_id")
+    .eq("follower_id", req.user.id);
+  if (followsError) {
+    return res.status(500).json({ error: "Could not load followed users" });
+  }
+
+  const { data: profiles, error } = await profilesForIds(
+    (follows || []).map((follow) => follow.following_id)
+  );
+  if (error) {
+    return res.status(500).json({ error: "Could not load followed users" });
+  }
+  res.json((profiles || []).map((profile) => profile.username));
+});
 
 // ---------- Saved routes ----------
 router.get("/routes/:id/save-status", requireAuth, async (req, res) => {
@@ -81,6 +255,58 @@ router.delete("/profiles/:username/follow", requireAuth, async (req, res) => {
   await supabase.from("follows").delete()
     .eq("follower_id", req.user.id).eq("following_id", target.id);
   res.json({ following: false });
+});
+
+router.get("/profiles/:username/followers", async (req, res) => {
+  const target = await profileByUsername(req.params.username);
+  if (!target) return res.status(404).json({ error: "User not found" });
+  const { data: follows, error: followsError } = await supabase
+    .from("follows")
+    .select("follower_id")
+    .eq("following_id", target.id)
+    .limit(100);
+  if (followsError) {
+    return res.status(500).json({ error: "Could not load followers" });
+  }
+
+  const { data, error } = await profilesForIds(
+    (follows || []).map((follow) => follow.follower_id)
+  );
+  if (error) return res.status(500).json({ error: "Could not load followers" });
+  res.json(
+    (data || []).map(({ username, full_name, avatar_url }) => ({
+      username,
+      full_name,
+      avatar_url,
+    }))
+  );
+});
+
+router.get("/profiles/:username/following", async (req, res) => {
+  const target = await profileByUsername(req.params.username);
+  if (!target) return res.status(404).json({ error: "User not found" });
+  const { data: follows, error: followsError } = await supabase
+    .from("follows")
+    .select("following_id")
+    .eq("follower_id", target.id)
+    .limit(100);
+  if (followsError) {
+    return res.status(500).json({ error: "Could not load following users" });
+  }
+
+  const { data, error } = await profilesForIds(
+    (follows || []).map((follow) => follow.following_id)
+  );
+  if (error) {
+    return res.status(500).json({ error: "Could not load following users" });
+  }
+  res.json(
+    (data || []).map(({ username, full_name, avatar_url }) => ({
+      username,
+      full_name,
+      avatar_url,
+    }))
+  );
 });
 
 // Public: routes posted by one user

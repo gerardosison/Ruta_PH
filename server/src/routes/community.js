@@ -1,8 +1,11 @@
 import { Router } from "express";
 import { supabase } from "../supabaseClient.js";
 import { requireAuth } from "../middleware/auth.js";
+import { validateUuidParam } from "../middleware/validateUuidParam.js";
 
 const router = Router();
+router.param("id", validateUuidParam);
+router.param("commentId", validateUuidParam);
 const STATUSES = ["verified", "still_accurate", "outdated"];
 
 async function getVisibleRoute(id) {

@@ -21,10 +21,10 @@ export default function ForgotPassword() {
   return (
     <div className="auth-box">
       <h2>Reset your password</h2>
-      <form onSubmit={submit}>
-        <input type="email" placeholder="Your email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        {error && <p className="error">{error}</p>}
-        {message && <p className="success">{message}</p>}
+      <form onSubmit={submit} aria-label="Request password reset">
+        <input aria-label="Email" type="email" placeholder="Your email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        {error && <p className="error" role="alert">{error}</p>}
+        {message && <p className="success" role="status">{message}</p>}
         <button>Send reset link</button>
       </form>
       <p><Link to="/login">Back to log in</Link></p>

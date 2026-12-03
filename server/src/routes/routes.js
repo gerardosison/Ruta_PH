@@ -3,8 +3,12 @@ import multer from "multer";
 import crypto from "crypto";
 import { supabase } from "../supabaseClient.js";
 import { requireAuth } from "../middleware/auth.js";
+import { getRoutePath } from "../lib/maps.js";
+import { validateUuidParam } from "../middleware/validateUuidParam.js";
 
 const router = Router();
+router.param("id", validateUuidParam);
+router.param("photoId", validateUuidParam);
 const BUCKET = "route-photos";
 const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
@@ -109,6 +113,54 @@ router.get("/", async (req, res) => {
   res.json(rows);
 }); 
 
+// ---------- GET /api/routes/:id/path (public path) ----------
+router.get("/:id/path", async (req, res) => {
+  try {
+    const { data: route, error } = await supabase
+      .from("routes")
+      .select("id, is_hidden, polyline, path_mode, origin_name, destination_name")
+      .eq("id", req.params.id)
+      .maybeSingle();
+
+    if (error) {
+      console.error("Route path lookup failed");
+      return res.json({ polyline: null, mode: null });
+    }
+    if (!route || route.is_hidden) {
+      return res.status(404).json({ error: "Route not found" });
+    }
+    if (route.polyline) {
+      return res.json({
+        polyline: route.polyline,
+        mode: route.path_mode,
+      });
+    }
+
+    const path = await getRoutePath(route.origin_name, route.destination_name);
+    if (path.polyline) {
+      const { error: updateError } = await supabase
+        .from("routes")
+        .update({
+          polyline: path.polyline,
+          path_mode: path.mode,
+        })
+        .eq("id", route.id)
+        .eq("origin_name", route.origin_name)
+        .eq("destination_name", route.destination_name)
+        .is("polyline", null);
+      if (updateError) {
+        console.error("Route path cache update failed");
+        return res.json(path);
+      }
+    }
+
+    return res.json(path);
+  } catch {
+    console.error("Route path lookup failed");
+    return res.json({ polyline: null, mode: null });
+  }
+});
+
 // ---------- GET /api/routes/:id (public detail) ----------
 router.get("/:id", async (req, res) => {
   const { data, error } = await supabase
@@ -167,7 +219,10 @@ router.post("/", requireAuth, async (req, res) => {
 // ---------- PUT /api/routes/:id (edit) ----------
 router.put("/:id", requireAuth, async (req, res) => {
   const { data: existing } = await supabase
-    .from("routes").select("id, author_id").eq("id", req.params.id).single();
+    .from("routes")
+    .select("id, author_id, origin_name, destination_name")
+    .eq("id", req.params.id)
+    .single();
   if (!existing) return res.status(404).json({ error: "Route not found" });
   if (!canModify(req.profile, existing)) return res.status(403).json({ error: "You can only edit your own routes" });
 
@@ -178,12 +233,17 @@ router.put("/:id", requireAuth, async (req, res) => {
   const { steps, error: stepError } = cleanSteps(req.body.steps);
   if (stepError) return res.status(400).json({ error: stepError });
 
+  const locationsChanged =
+    origin_name.trim() !== existing.origin_name ||
+    destination_name.trim() !== existing.destination_name;
+
   const { error } = await supabase
     .from("routes")
     .update({
       title: title.trim(),
       origin_name: origin_name.trim(),
       destination_name: destination_name.trim(),
+      ...(locationsChanged ? { polyline: null, path_mode: null } : {}),
       notes: notes?.trim() || null,
       total_fare: sum(steps, "fare"),
       total_minutes: sum(steps, "minutes"),
@@ -220,12 +280,7 @@ router.delete("/:id", requireAuth, async (req, res) => {
 router.post(
   "/:id/photos",
   requireAuth,
-  (req, res, next) =>
-    upload.single("photo")(req, res, (err) => {
-      if (!err) return next();
-      const msg = err.code === "LIMIT_FILE_SIZE" ? "Photo must be 5 MB or smaller" : err.message;
-      res.status(400).json({ error: msg });
-    }),
+  (req, res, next) => upload.single("photo")(req, res, next),
   async (req, res) => {
     if (!req.file) return res.status(400).json({ error: "Choose a photo first" });
     const ext = EXT[req.file.mimetype];
@@ -264,7 +319,10 @@ router.post(
 // ---------- DELETE /api/routes/photos/:photoId ----------
 router.delete("/photos/:photoId", requireAuth, async (req, res) => {
   const { data: photo } = await supabase
-    .from("route_photos").select("*").eq("id", req.params.photoId).single();
+    .from("route_photos")
+    .select("id, uploader_id, image_url")
+    .eq("id", req.params.photoId)
+    .single();
   if (!photo) return res.status(404).json({ error: "Photo not found" });
   if (req.profile.role !== "admin" && photo.uploader_id !== req.user.id) {
     return res.status(403).json({ error: "You can only delete your own photos" });

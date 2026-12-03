@@ -22,7 +22,9 @@ router.patch("/me", requireAuth, async (req, res) => {
     .from("profiles")
     .update(updates)
     .eq("id", req.user.id)
-    .select()
+    .select(
+      "id, username, full_name, bio, avatar_url, role, warning_count, is_suspended, suspended_until, ai_daily_limit, created_at"
+    )
     .single();
 
   if (error) {

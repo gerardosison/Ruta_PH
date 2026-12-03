@@ -3,6 +3,7 @@ import { Router } from "express";
 import { GoogleGenAI } from "@google/genai";
 import { supabase } from "../supabaseClient.js";
 import { requireAuth } from "../middleware/auth.js";
+import { getMapsTransit } from "../lib/maps.js";
 
 const router = Router();
 
@@ -52,68 +53,6 @@ async function generateWithRetry(prompt) {
 
 const normalize = (s) =>
   s.trim().toLowerCase().replace(/\s+/g, " ");
-
-// ---------- Google Maps (Routes API, transit) ----------
-
-async function getMapsTransit(origin, destination) {
-  const res = await fetch(
-    "https://routes.googleapis.com/directions/v2:computeRoutes",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Goog-Api-Key": process.env.GOOGLE_MAPS_API_KEY,
-        "X-Goog-FieldMask":
-          "routes.duration,routes.polyline.encodedPolyline,routes.travelAdvisory.transitFare," +
-          "routes.legs.steps.travelMode,routes.legs.steps.staticDuration," +
-          "routes.legs.steps.navigationInstruction,routes.legs.steps.transitDetails",
-      },
-      body: JSON.stringify({
-        origin: {
-          address: `${origin}, Philippines`,
-        },
-        destination: {
-          address: `${destination}, Philippines`,
-        },
-        travelMode: "TRANSIT",
-        languageCode: "en",
-        regionCode: "PH",
-      }),
-    }
-  );
-
-  if (!res.ok) {
-    console.error("Maps error:", res.status, await res.text());
-    return null;
-  }
-
-  const data = await res.json();
-  const route = data.routes?.[0];
-
-  if (!route) return null;
-
-  const steps = (route.legs?.[0]?.steps || []).map((s) => ({
-    mode: s.travelMode,
-    instruction: s.navigationInstruction?.instructions || null,
-    duration: s.staticDuration || null,
-    line:
-      s.transitDetails?.transitLine?.name ||
-      s.transitDetails?.transitLine?.nameShort ||
-      null,
-    vehicle: s.transitDetails?.transitLine?.vehicle?.type || null,
-    board:
-      s.transitDetails?.stopDetails?.departureStop?.name || null,
-    alight:
-      s.transitDetails?.stopDetails?.arrivalStop?.name || null,
-  }));
-
-  return {
-    duration: route.duration,
-    fare: route.travelAdvisory?.transitFare || null,
-    polyline: route.polyline?.encodedPolyline || null,
-    steps,
-  };
-}
 
 // ---------- Gemini ----------
 
@@ -220,11 +159,12 @@ router.post("/", requireAuth, async (req, res) => {
     .eq("status", "ok")
     .gte("created_at", since);
 
-  if ((count || 0) >= DAILY_LIMIT) {
+  const dailyLimit = req.profile.ai_daily_limit ?? DAILY_LIMIT;
+  if ((count || 0) >= dailyLimit) {
     await log(false, "rate_limited");
 
     return res.status(429).json({
-      error: `You reached your limit of ${DAILY_LIMIT} AI suggestions for today. Try again tomorrow.`,
+      error: `You reached your limit of ${dailyLimit} AI suggestions for today. Try again tomorrow.`,
     });
   }
 
@@ -265,6 +205,8 @@ router.post("/", requireAuth, async (req, res) => {
         origin_name: origin,
         destination_name: destination,
         source: "ai",
+        polyline: maps?.polyline || null,
+        path_mode: maps?.polyline ? "transit" : null,
         total_fare: ai_result.total_fare ?? null,
         total_minutes: ai_result.total_minutes ?? null,
       })
@@ -340,8 +282,7 @@ router.post("/", requireAuth, async (req, res) => {
       cached: false,
     });
   } catch (err) {
-    console.error("Search failed:", err);
-
+    console.error("Route generation failed");
     await log(false, "error");
 
     res.status(500).json({
