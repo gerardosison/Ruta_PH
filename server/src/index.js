@@ -6,6 +6,7 @@ import searchRoutes from "./routes/search.js";
 import routeRoutes from "./routes/routes.js";
 import { supabase } from "./supabaseClient.js";
 import communityRoutes from "./routes/community.js";
+import socialRoutes from "./routes/social.js";
 
 const app = express();
 
@@ -30,3 +31,4 @@ app.get("/api/transport-types", async (req, res) => {
 
 app.use("/api/routes", routeRoutes);
 app.use("/api/routes", communityRoutes);
+app.use("/api", socialRoutes);

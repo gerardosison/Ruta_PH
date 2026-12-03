@@ -50,31 +50,64 @@ function cleanSteps(steps) {
 
 const sum = (steps, key) => steps.reduce((t, s) => t + (s[key] || 0), 0);
 
-// ---------- GET /api/routes (public list) ----------
+const statusOf = (r) => {
+  const ok = r.verified_count || 0;
+  const bad = r.outdated_count || 0;
+  if (bad >= 2 && bad >= ok) return "outdated";
+  if (ok >= 3 && ok > bad) return "verified";
+  return "unverified";
+};
+
+// ---------- GET /api/routes (public list with filters) ----------
 router.get("/", async (req, res) => {
   const q = String(req.query.q || "").trim().replace(/[%,()]/g, " ");
+  const num = (v) => (v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+  const transport = num(req.query.transport);
+  const maxFare = num(req.query.max_fare);
+  const maxMinutes = num(req.query.max_minutes);
+  const minRating = num(req.query.min_rating);
+  const source = ["ai", "community"].includes(req.query.source) ? req.query.source : null;
+  const status = ["verified", "outdated", "unverified"].includes(req.query.status) ? req.query.status : null;
+
   let query = supabase
     .from("routes")
     .select(
-     "id, title, origin_name, destination_name, source, total_fare, total_minutes, avg_rating, rating_count, verified_count, outdated_count, created_at, author:profiles!routes_author_id_fkey(username)"
+      "id, title, origin_name, destination_name, source, total_fare, total_minutes, avg_rating, rating_count, verified_count, outdated_count, created_at, author:profiles!routes_author_id_fkey(username)" +
+        (transport ? ", route_steps!inner(transport_type_id)" : "")
     )
     .eq("is_hidden", false)
-    .limit(30);
+    .limit(status ? 100 : 30);
 
+  if (transport) query = query.eq("route_steps.transport_type_id", transport);
+  if (source) query = query.eq("source", source);
+  if (maxFare !== null) query = query.lte("total_fare", maxFare);
+  if (maxMinutes !== null) query = query.lte("total_minutes", maxMinutes);
+  if (minRating !== null) query = query.gte("avg_rating", minRating);
   if (q) {
-    query = query.or(
-      `title.ilike.%${q}%,origin_name.ilike.%${q}%,destination_name.ilike.%${q}%`
-    );
+    query = query.or(`title.ilike.%${q}%,origin_name.ilike.%${q}%,destination_name.ilike.%${q}%`);
   }
-  query =
-    req.query.sort === "top"
-      ? query.order("avg_rating", { ascending: false }).order("rating_count", { ascending: false })
-      : query.order("created_at", { ascending: false });
+
+  switch (req.query.sort) {
+    case "top":
+      query = query.order("avg_rating", { ascending: false }).order("rating_count", { ascending: false });
+      break;
+    case "cheapest":
+      query = query.order("total_fare", { ascending: true, nullsFirst: false });
+      break;
+    case "fastest":
+      query = query.order("total_minutes", { ascending: true, nullsFirst: false });
+      break;
+    default:
+      query = query.order("created_at", { ascending: false });
+  }
 
   const { data, error } = await query;
   if (error) return res.status(500).json({ error: error.message });
-  res.json(data);
-});
+
+  let rows = data.map(({ route_steps, ...r }) => r);
+  if (status) rows = rows.filter((r) => statusOf(r) === status).slice(0, 30);
+  res.json(rows);
+}); 
 
 // ---------- GET /api/routes/:id (public detail) ----------
 router.get("/:id", async (req, res) => {

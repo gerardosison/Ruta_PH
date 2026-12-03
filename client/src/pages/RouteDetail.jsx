@@ -6,6 +6,7 @@ import { api, apiUpload } from "../lib/api";
 import MapView from "../components/MapView";
 import Feedback from "../components/Feedback";
 import { verificationStatus } from "../lib/status";
+import SaveButton from "../components/SaveButton";
 
 export default function RouteDetail() {
   const { id } = useParams();
@@ -146,7 +147,10 @@ export default function RouteDetail() {
 
       <small>
         ₱{route.total_fare ?? "?"} · {route.total_minutes ?? "?"} min
-        {route.author?.username && ` · posted by ${route.author.username}`}
+        {route.author?.username && (
+          <> · posted by <Link to={`/u/${route.author.username}`}>{route.author.username}</Link></>
+        )}
+
       </small>
 
       <MapView
@@ -200,6 +204,8 @@ export default function RouteDetail() {
       </ol>
 
       <div className="row">
+        <SaveButton routeId={route.id} />
+        
         {profile && isAi && (
           <Link className="btn" to={`/routes/new?from=${route.id}`}>
             Correct this route

@@ -42,3 +42,8 @@ body { margin: 0; font-family: system-ui, sans-serif; background: #f4f6f8; color
 .page button.marker.on { background: #0b5d3b; color: #fff; }
 .comment { background: #fff; padding: 10px 14px; border-radius: 8px; margin: 10px 0; box-shadow: 0 1px 5px rgba(0,0,0,.06); }
 .comment p { margin: 6px 0; white-space: pre-wrap; }
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin: 12px 0 20px; }
+.page button.secondary { background: #fff; color: #0b5d3b; border: 1px solid #0b5d3b; }
+.tabs { display: flex; gap: 8px; margin: 16px 0; }
+.page button.tab { background: #fff; color: #0b5d3b; border: 1px solid #0b5d3b; }
+.page button.tab.on { background: #0b5d3b; color: #fff; }

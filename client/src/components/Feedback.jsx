@@ -256,7 +256,9 @@ export default function Feedback({ route, onChange }) {
 
       {comments.map((c) => (
         <div className="comment" key={c.id}>
-          <strong>{c.author?.username || "Unknown"}</strong>{" "}
+          <strong>
+            {c.author?.username ? <Link to={`/u/${c.author.username}`}>{c.author.username}</Link> : "Unknown"}
+          </strong>{" "}
 
           <small>
             {new Date(c.created_at).toLocaleDateString()}
