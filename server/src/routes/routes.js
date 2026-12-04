@@ -87,7 +87,7 @@ router.get("/", async (req, res) => {
   let query = supabase
     .from("routes")
     .select(
-      "id, title, origin_name, destination_name, source, total_fare, total_minutes, avg_rating, rating_count, verified_count, outdated_count, created_at, author:profiles!routes_author_id_fkey(username)" +
+      "id, title, origin_name, destination_name, source, total_fare, total_minutes, avg_rating, rating_count, verified_count, outdated_count, created_at, author:profiles!routes_author_id_fkey(username, contributor_level)" +
         (transport ? ", route_steps!inner(transport_type_id)" : "")
     )
     .eq("is_hidden", false)
@@ -248,7 +248,7 @@ router.get("/:id", async (req, res) => {
   const { data, error } = await supabase
     .from("routes")
     .select(
-      "*, author:profiles!routes_author_id_fkey(username, avatar_url), route_steps(*, transport_type:transport_types(name, color, snap_to_roads)), route_photos(*)"
+      "*, author:profiles!routes_author_id_fkey(username, avatar_url, contributor_level), route_steps(*, transport_type:transport_types(name, color, snap_to_roads)), route_photos(*)"
     )
     .eq("id", req.params.id)
     .single();
@@ -353,16 +353,34 @@ router.put("/:id", requireAuth, async (req, res) => {
 
 // ---------- DELETE /api/routes/:id ----------
 router.delete("/:id", requireAuth, async (req, res) => {
-  const { data: existing } = await supabase
-    .from("routes").select("id, author_id").eq("id", req.params.id).single();
+  const { data: existing, error: routeError } = await supabase
+    .from("routes").select("id, author_id, is_hidden").eq("id", req.params.id).maybeSingle();
+  if (routeError) return res.status(500).json({ error: "Could not load route" });
   if (!existing) return res.status(404).json({ error: "Route not found" });
+  if (existing.is_hidden && req.profile.role !== "admin") {
+    return res.status(403).json({ error: "This content was hidden by a moderator." });
+  }
   if (!canModify(req.profile, existing)) return res.status(403).json({ error: "You can only delete your own routes" });
 
-  const { data: photos } = await supabase.from("route_photos").select("image_url").eq("route_id", existing.id);
+  const { data: photos, error: photosError } = await supabase
+    .from("route_photos").select("image_url").eq("route_id", existing.id);
+  if (photosError) return res.status(500).json({ error: "Could not load route photos" });
   const paths = (photos || []).map((p) => p.image_url.split(`/${BUCKET}/`)[1]).filter(Boolean);
-  if (paths.length) await supabase.storage.from(BUCKET).remove(paths);
 
-  await supabase.from("routes").delete().eq("id", existing.id);
+  let deletion = supabase.from("routes").delete().eq("id", existing.id);
+  if (req.profile.role !== "admin") deletion = deletion.eq("is_hidden", false);
+  const { data: deleted, error: deleteError } = await deletion.select("id").maybeSingle();
+  if (deleteError) return res.status(500).json({ error: "Could not delete route" });
+  if (!deleted) {
+    const { data: current, error: currentError } = await supabase
+      .from("routes").select("is_hidden").eq("id", existing.id).maybeSingle();
+    if (currentError) return res.status(500).json({ error: "Could not verify route visibility" });
+    if (current?.is_hidden && req.profile.role !== "admin") {
+      return res.status(403).json({ error: "This content was hidden by a moderator." });
+    }
+    return res.status(404).json({ error: "Route not found" });
+  }
+  if (paths.length) await supabase.storage.from(BUCKET).remove(paths);
   res.json({ ok: true });
 });
 

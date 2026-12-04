@@ -1,7 +1,12 @@
 import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
 import { supabase } from "../supabaseClient.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
 import { isValidTransportColor } from "../lib/transportTypeValidation.js";
+import {
+  clearBadgeThresholdCache,
+  validateBadgeThresholds,
+} from "../lib/contributorBadges.js";
 
 const WARNING_SUSPENSION_THRESHOLD = 3;
 const WARNING_SUSPENSION_DAYS = 7;
@@ -11,6 +16,14 @@ const UUID_PATTERN =
 
 const router = Router();
 router.use(requireAuth, requireAdmin);
+const badgeWriteLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 20,
+  keyGenerator: (req) => `user:${req.user.id}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (_req, res) => res.status(429).json({ error: "Too many badge administration requests. Try again shortly." }),
+});
 
 function dbFailure(res, label, error) {
   console.error("Admin database operation failed");
@@ -145,6 +158,10 @@ router.get("/stats", async (req, res) => {
       communityRoutes,
       verifiedCandidates,
       logs,
+      contributorCount,
+      trustedCount,
+      masterCount,
+      noBadgeCount,
     ] = await Promise.all([
       exactCount("profiles"),
       exactCount("routes"),
@@ -168,6 +185,10 @@ router.get("/stats", async (req, res) => {
           .order("created_at")
           .order("id")
       ),
+      exactCount("profiles", (query) => query.eq("contributor_level", "contributor")),
+      exactCount("profiles", (query) => query.eq("contributor_level", "trusted")),
+      exactCount("profiles", (query) => query.eq("contributor_level", "master")),
+      exactCount("profiles", (query) => query.is("contributor_level", null)),
     ]);
 
     const destinations = new Map();
@@ -204,6 +225,12 @@ router.get("/stats", async (req, res) => {
         ratings,
         comments,
         open_reports: openReports,
+      },
+      contributor_levels: {
+        contributor: contributorCount,
+        trusted: trustedCount,
+        master: masterCount,
+        none: noBadgeCount,
       },
       routes_by_source: {
         ai: aiRoutes,
@@ -253,7 +280,7 @@ router.get("/reports", async (req, res) => {
   const { data: reports, error } = await supabase
     .from("reports")
     .select(
-      "id, target_type, route_id, comment_id, reason, status, created_at, reporter:profiles!reports_reporter_id_fkey(username), handler:profiles!reports_handled_by_fkey(username)"
+      "id, target_type, route_id, comment_id, reason, status, created_at, reporter:profiles!reports_reporter_id_fkey(username, contributor_level), handler:profiles!reports_handled_by_fkey(username, contributor_level)"
     )
     .eq("status", status)
     .order("created_at", { ascending: false })
@@ -277,7 +304,7 @@ router.get("/reports", async (req, res) => {
     commentIds.length
       ? supabase
           .from("comments")
-          .select("id, body, is_hidden, route_id, author:profiles!comments_user_id_fkey(username)")
+          .select("id, body, is_hidden, route_id, author:profiles!comments_user_id_fkey(username, contributor_level)")
           .in("id", commentIds)
       : Promise.resolve({ data: [], error: null }),
   ]);
@@ -294,7 +321,9 @@ router.get("/reports", async (req, res) => {
       id: report.id,
       target_type: report.target_type,
       reporter: report.reporter?.username || null,
+      reporter_contributor_level: report.reporter?.contributor_level || null,
       handled_by: report.handler?.username || null,
+      handler_contributor_level: report.handler?.contributor_level || null,
       reason: report.reason,
       status: report.status,
       created_at: report.created_at,
@@ -311,6 +340,7 @@ router.get("/reports", async (req, res) => {
                       is_hidden: comment.is_hidden,
                       route_id: comment.route_id,
                       author: comment.author?.username || null,
+                      author_contributor_level: comment.author?.contributor_level || null,
                     }
                   : null;
               })(),
@@ -397,7 +427,7 @@ router.get("/comments", async (req, res) => {
   if (hidden.error) return res.status(400).json({ error: hidden.error });
   let query = supabase
     .from("comments")
-    .select("id, route_id, user_id, body, is_hidden, created_at, author:profiles!comments_user_id_fkey(username)")
+    .select("id, route_id, user_id, body, is_hidden, created_at, author:profiles!comments_user_id_fkey(username, contributor_level)")
     .order("created_at", { ascending: false })
     .limit(100);
   if (hidden.value !== undefined) query = query.eq("is_hidden", hidden.value);
@@ -434,7 +464,7 @@ router.patch("/photos/:id/hidden", async (req, res) =>
 router.get("/users", async (req, res) => {
   let query = supabase
     .from("profiles")
-    .select("id, username, full_name, avatar_url, role, warning_count, is_suspended, suspended_until, ai_daily_limit")
+    .select("id, username, full_name, avatar_url, role, warning_count, is_suspended, suspended_until, ai_daily_limit, contributor_level, badge_override")
     .order("username")
     .limit(100);
   const term = searchTerm(req.query.q);
@@ -446,6 +476,101 @@ router.get("/users", async (req, res) => {
   const { data, error } = await query;
   if (error) return dbFailure(res, "Load users", error);
   res.json(data || []);
+});
+
+router.patch("/users/:id/badge", badgeWriteLimiter, async (req, res) => {
+  if (!validUuid(req.params.id)) return res.status(400).json({ error: "User ID must be a UUID" });
+  const body = req.body;
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body) ||
+    Object.keys(body).length !== 1 ||
+    !Object.hasOwn(body, "override") ||
+    !(body.override === null || ["contributor", "trusted", "master", "none"].includes(body.override))
+  ) {
+    return res.status(400).json({ error: "override must be contributor, trusted, master, none, or null" });
+  }
+
+  const { data, error } = await supabase
+    .from("profiles")
+    .update({ badge_override: body.override })
+    .eq("id", req.params.id)
+    .select("id, username, contributor_level, badge_override")
+    .maybeSingle();
+  if (error) return dbFailure(res, "Update badge override", error);
+  if (!data) return res.status(404).json({ error: "User not found" });
+  return res.json(data);
+});
+
+router.get("/badges", async (_req, res) => {
+  const { data: setting, error } = await supabase
+    .from("app_settings")
+    .select("value, updated_by, updated_at")
+    .eq("key", "badge_thresholds")
+    .maybeSingle();
+  if (error) return dbFailure(res, "Load badge thresholds", error);
+  if (!setting) return res.status(404).json({ error: "Badge thresholds are not configured" });
+  const validationError = validateBadgeThresholds(setting.value);
+  if (validationError) return res.status(500).json({ error: "Stored badge thresholds are invalid" });
+
+  let updatedBy = null;
+  if (setting.updated_by) {
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("username")
+      .eq("id", setting.updated_by)
+      .maybeSingle();
+    if (profileError) return dbFailure(res, "Load badge threshold editor", profileError);
+    updatedBy = profile?.username || null;
+  }
+  return res.json({
+    thresholds: setting.value,
+    updated_by: updatedBy,
+    updated_at: setting.updated_at,
+  });
+});
+
+router.patch("/badges", badgeWriteLimiter, async (req, res) => {
+  if (
+    !req.body ||
+    typeof req.body !== "object" ||
+    Array.isArray(req.body) ||
+    Object.keys(req.body).length !== 1 ||
+    !Object.hasOwn(req.body, "thresholds")
+  ) {
+    return res.status(400).json({ error: "Send only a thresholds object" });
+  }
+  const validationError = validateBadgeThresholds(req.body.thresholds);
+  if (validationError) return res.status(400).json({ error: validationError });
+
+  const updatedAt = new Date().toISOString();
+  const { data, error } = await supabase
+    .from("app_settings")
+    .upsert(
+      {
+        key: "badge_thresholds",
+        value: req.body.thresholds,
+        updated_by: req.user.id,
+        updated_at: updatedAt,
+      },
+      { onConflict: "key" }
+    )
+    .select("value, updated_by, updated_at")
+    .single();
+  if (error) return dbFailure(res, "Update badge thresholds", error);
+  clearBadgeThresholdCache();
+  return res.json({
+    thresholds: data.value,
+    updated_by: req.profile.username,
+    updated_at: data.updated_at,
+  });
+});
+
+router.post("/badges/recalculate", badgeWriteLimiter, async (_req, res) => {
+  const { data, error } = await supabase.rpc("refresh_all_contributor_levels");
+  if (error) return dbFailure(res, "Recalculate contributor levels", error);
+  return res.json({ ok: true, result: data });
 });
 
 router.post("/users/:id/warn", async (req, res) => {
@@ -463,7 +588,7 @@ router.post("/users/:id/warn", async (req, res) => {
     .from("profiles")
     .update(updates)
     .eq("id", user.id)
-    .select("id, username, warning_count, is_suspended, suspended_until")
+    .select("id, username, contributor_level, warning_count, is_suspended, suspended_until")
     .single();
   if (error) return dbFailure(res, "Warn user", error);
   res.json(data);
@@ -488,7 +613,7 @@ router.post("/users/:id/suspend", async (req, res) => {
       suspended_until: days === null ? null : daysFromNow(days),
     })
     .eq("id", user.id)
-    .select("id, username, is_suspended, suspended_until")
+    .select("id, username, contributor_level, is_suspended, suspended_until")
     .single();
   if (error) return dbFailure(res, "Suspend user", error);
   res.json(data);
@@ -502,7 +627,7 @@ router.post("/users/:id/unsuspend", async (req, res) => {
     .from("profiles")
     .update({ is_suspended: false, suspended_until: null })
     .eq("id", req.params.id)
-    .select("id, username, is_suspended, suspended_until")
+    .select("id, username, contributor_level, is_suspended, suspended_until")
     .maybeSingle();
   if (error) return dbFailure(res, "Unsuspend user", error);
   if (!data) return res.status(404).json({ error: "User not found" });
@@ -525,7 +650,7 @@ router.patch("/users/:id/ai-limit", async (req, res) => {
     .from("profiles")
     .update({ ai_daily_limit: limit })
     .eq("id", req.params.id)
-    .select("id, username, ai_daily_limit")
+    .select("id, username, contributor_level, ai_daily_limit")
     .maybeSingle();
   if (error) return dbFailure(res, "Update AI limit", error);
   if (!data) return res.status(404).json({ error: "User not found" });
@@ -666,19 +791,20 @@ router.get("/ai-logs", async (req, res) => {
 
   const userIds = [...new Set((logs || []).map((log) => log.user_id).filter(Boolean))];
   const profilesResult = userIds.length
-    ? await supabase.from("profiles").select("id, username").in("id", userIds)
+    ? await supabase.from("profiles").select("id, username, contributor_level").in("id", userIds)
     : { data: [], error: null };
   if (profilesResult.error) {
     return dbFailure(res, "Load AI log users", profilesResult.error);
   }
-  const usernames = new Map(
-    (profilesResult.data || []).map((profile) => [profile.id, profile.username])
+  const users = new Map(
+    (profilesResult.data || []).map((profile) => [profile.id, profile])
   );
 
   res.json(
     (logs || []).map(({ user_id, ...log }) => ({
       ...log,
-      username: usernames.get(user_id) || null,
+      username: users.get(user_id)?.username || null,
+      contributor_level: users.get(user_id)?.contributor_level || null,
     }))
   );
 });

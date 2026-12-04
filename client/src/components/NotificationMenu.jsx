@@ -41,7 +41,7 @@ export default function NotificationMenu({ collapsed = false, mobile = false, ac
   return (
     <div className={mobile ? "mobile-tab-notification" : `sidebar-notification-menu${collapsed ? " collapsed" : ""}`}>
       <NavLink to="/notifications" className={linkClass} title={collapsed && !mobile ? label : undefined} aria-label={count ? `${label}, ${count} unread` : label}>
-        <Bell size={18} strokeWidth={1.75} aria-hidden="true" />
+        <Bell size={mobile ? 20 : 18} strokeWidth={1.75} aria-hidden="true" />
         <span className={mobile ? "" : "sidebar-label notification-trigger-label"}>{label}</span>
         {count > 0 && <span className="notification-count" aria-hidden="true">{count > 99 ? "99+" : count}</span>}
       </NavLink>

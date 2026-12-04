@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
 import { EmptyState } from "./StatusMessage";
 import Avatar from "./Avatar";
+import ContributorBadge from "./ContributorBadge";
 
 const MARKERS = [
   { value: "verified", label: "Verified" },
@@ -191,7 +192,16 @@ export default function Feedback({ route, onChange }) {
                 />
               </Link>}
               <div className="comment-author-line">
-                <strong>{comment.author?.username ? <Link to={profile ? `/u/${encodeURIComponent(comment.author.username)}` : `/login?redirect=${encodeURIComponent(`/u/${comment.author.username}`)}`}>{comment.author.username}</Link> : "Unknown"}</strong>
+                <strong>
+                  {comment.author?.username ? (
+                    <>
+                      <Link to={profile ? `/u/${encodeURIComponent(comment.author.username)}` : `/login?redirect=${encodeURIComponent(`/u/${comment.author.username}`)}`}>
+                        {comment.author.username}
+                      </Link>
+                      <ContributorBadge level={comment.author.contributor_level} size="sm" />
+                    </>
+                  ) : "Unknown"}
+                </strong>
                 <small>{new Date(comment.created_at).toLocaleDateString()}</small>
               </div>
             </div>

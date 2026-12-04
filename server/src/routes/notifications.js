@@ -26,7 +26,7 @@ router.get("/", async (req, res) => {
     return res.status(400).json({ error: "unread must be true or false" });
   }
   let query = supabase.from("notifications").select(
-    "id, type, stars, is_read, created_at, actor:profiles!notifications_actor_id_fkey(username, avatar_url), route:routes!notifications_route_id_fkey(id, title, is_hidden), comment:comments!notifications_comment_id_fkey(id, body, is_hidden)"
+    "id, type, stars, badge_level, is_read, created_at, actor:profiles!notifications_actor_id_fkey(username, avatar_url, contributor_level), route:routes!notifications_route_id_fkey(id, title, is_hidden), comment:comments!notifications_comment_id_fkey(id, body, is_hidden)"
   ).eq("user_id", req.user.id).order("created_at", { ascending: false }).limit(limitValue + 1);
   if (req.query.before) query = query.lt("created_at", new Date(req.query.before).toISOString());
   if (req.query.unread === "true") query = query.eq("is_read", false);
@@ -35,12 +35,14 @@ router.get("/", async (req, res) => {
   if (error) return res.status(500).json({ error: "Could not load notifications" });
   const hasMore = (data || []).length > limitValue;
   const rows = (data || []).slice(0, limitValue)
-    .filter((item) => !item.route?.is_hidden && !item.comment?.is_hidden)
+    .filter((item) => item.type === "badge" || (!item.route?.is_hidden && !item.comment?.is_hidden))
     .map(({ route, comment, ...item }) => ({
       ...item,
       actor: item.actor || null,
-      route: route ? { id: route.id, title: route.title } : null,
-      comment: comment ? { id: comment.id, body: String(comment.body || "").slice(0, 120) } : null,
+      route: item.type === "badge" || !route ? null : { id: route.id, title: route.title },
+      comment: item.type === "badge" || !comment
+        ? null
+        : { id: comment.id, body: String(comment.body || "").slice(0, 120) },
     }));
   const unread = await supabase.from("notifications").select("id", { count: "exact", head: true })
     .eq("user_id", req.user.id).eq("is_read", false);

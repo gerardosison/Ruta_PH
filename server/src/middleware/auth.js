@@ -29,7 +29,7 @@ export function createRequireAuth(authClient = supabase) {
     const { data: profile, error: profileError } = await authClient
       .from("profiles")
       .select(
-        "id, username, full_name, bio, avatar_url, role, warning_count, is_suspended, suspended_until, ai_daily_limit, created_at"
+        "id, username, full_name, bio, avatar_url, role, warning_count, is_suspended, suspended_until, ai_daily_limit, contributor_level, created_at"
       )
       .eq("id", data.user.id)
       .single();

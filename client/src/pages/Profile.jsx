@@ -222,6 +222,7 @@ export default function Profile() {
         key={profile.username}
         profile={displayProfile}
         isOwnProfile
+        showBadgeProgress
         action={editAction}
         afterHeader={editing && <ProfileEditor profile={profile} refreshProfile={refreshProfile} onCancel={cancelEdit} />}
       />

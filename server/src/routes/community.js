@@ -50,7 +50,7 @@ async function createReport({ userId, type, routeId, commentId, reason }) {
 router.get("/:id/comments", async (req, res) => {
   const { data, error } = await supabase
     .from("comments")
-    .select("id, body, created_at, user_id, author:profiles!comments_user_id_fkey(username, avatar_url)")
+    .select("id, body, created_at, user_id, author:profiles!comments_user_id_fkey(username, avatar_url, contributor_level)")
     .eq("route_id", req.params.id)
     .eq("is_hidden", false)
     .order("created_at", { ascending: false })
@@ -77,13 +77,29 @@ router.post("/:id/comments", requireAuth, async (req, res) => {
 });
 
 router.delete("/comments/:commentId", requireAuth, async (req, res) => {
-  const { data: c } = await supabase
-    .from("comments").select("id, user_id").eq("id", req.params.commentId).maybeSingle();
+  const { data: c, error: commentError } = await supabase
+    .from("comments").select("id, user_id, is_hidden").eq("id", req.params.commentId).maybeSingle();
+  if (commentError) return res.status(500).json({ error: "Could not load comment" });
   if (!c) return res.status(404).json({ error: "Comment not found" });
+  if (c.is_hidden && req.profile.role !== "admin") {
+    return res.status(403).json({ error: "This content was hidden by a moderator." });
+  }
   if (c.user_id !== req.user.id && req.profile.role !== "admin") {
     return res.status(403).json({ error: "You can only delete your own comments" });
   }
-  await supabase.from("comments").delete().eq("id", c.id);
+  let deletion = supabase.from("comments").delete().eq("id", c.id);
+  if (req.profile.role !== "admin") deletion = deletion.eq("is_hidden", false);
+  const { data: deleted, error: deleteError } = await deletion.select("id").maybeSingle();
+  if (deleteError) return res.status(500).json({ error: "Could not delete comment" });
+  if (!deleted) {
+    const { data: current, error: currentError } = await supabase
+      .from("comments").select("is_hidden").eq("id", c.id).maybeSingle();
+    if (currentError) return res.status(500).json({ error: "Could not verify comment visibility" });
+    if (current?.is_hidden && req.profile.role !== "admin") {
+      return res.status(403).json({ error: "This content was hidden by a moderator." });
+    }
+    return res.status(404).json({ error: "Comment not found" });
+  }
   res.json({ ok: true });
 });
 

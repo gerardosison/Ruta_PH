@@ -8,6 +8,7 @@ import { supabase } from "../lib/supabase";
 import { isGmail } from "../lib/email";
 import { validatePassword } from "../lib/password";
 import PasswordRequirements from "../components/PasswordRequirements";
+import BadgeThresholdSettings from "../components/BadgeThresholdSettings";
 
 const FONT_SIZES = [
   ["small", "Small"],
@@ -247,7 +248,7 @@ export default function Settings() {
 
         <section className="card settings-section" aria-labelledby="rules-heading">
           <h2 id="rules-heading">Rules &amp; Conditions</h2>
-          <p>Route suggestions are guidance and may be inaccurate. Confirm fares, schedules, and conditions before traveling. Keep community contributions accurate and respectful, and report outdated or harmful content.</p>
+          <p>Route suggestions may be inaccurate, and contributor badges reflect community activity and can change. Confirm important travel details and keep contributions accurate and respectful.</p>
           <p><Link to="/rules">Read the full Terms &amp; Conditions</Link></p>
         </section>
 
@@ -264,6 +265,7 @@ export default function Settings() {
             </div>
           </section>
         )}
+        {isAdmin && <BadgeThresholdSettings />}
 
         <section className="card settings-section" aria-labelledby="notification-settings-heading">
           <h2 id="notification-settings-heading">Notifications</h2>
@@ -289,7 +291,7 @@ export default function Settings() {
           <p className="settings-current-email"><span>Current email</span><strong>{session?.user?.email || "Unavailable"}</strong></p>
           <form className="settings-form" onSubmit={changeEmail}>
             <label className="field" htmlFor="new-email"><span>New Gmail address</span><input id="new-email" name="new-email" type="email" autoComplete="off" value={newEmail} onChange={(event) => setNewEmail(event.target.value)} required /></label>
-            <PasswordField id="change-email-password" name="change-email-current-password" label="Current password" autoComplete="new-password" value={emailPassword} onChange={setEmailPassword} />
+            <PasswordField id="change-email-password" name="change-email-current-password" label="Current password" autoComplete="new-password" value={emailPassword} onChange={(event) => setEmailPassword(event.target.value)} />
             {emailStatus.error && <p className="error" role="alert">{emailStatus.error}</p>}
             {emailStatus.success && <p className="success" role="status">{emailStatus.success}</p>}
             {session?.user?.new_email && <p className="success" role="status">Waiting for confirmation of {session.user.new_email}. Check both inboxes to complete the change.</p>}
@@ -320,7 +322,7 @@ export default function Settings() {
               <span>Type your username to confirm: {profile?.username}</span>
               <input id="delete-confirm-username" name="delete-confirm-username" autoComplete="off" value={deleteUsername} onChange={(event) => setDeleteUsername(event.target.value)} disabled={deleteBusy} required />
             </label>
-            <PasswordField id="delete-account-password" name="delete-current-password" label="Current password" autoComplete="new-password" value={deletePassword} onChange={setDeletePassword} />
+            <PasswordField id="delete-account-password" name="delete-current-password" label="Current password" autoComplete="new-password" value={deletePassword} onChange={(event) => setDeletePassword(event.target.value)} />
             {deleteStatus.error && <p className="error" role="alert">{deleteStatus.error}</p>}
             <button className="btn danger" disabled={deleteBusy || deleteUsername !== profile?.username || !deletePassword}>
               {deleteBusy ? "Deleting account..." : "Delete account permanently"}

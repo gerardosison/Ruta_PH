@@ -9,6 +9,7 @@ export default function ConfirmDialog({
   error,
   cancelLabel = "Cancel",
   confirmLabel = "Confirm",
+  busyLabel = "Logging out...",
   busy = false,
   returnFocusRef,
   onCancel,
@@ -94,7 +95,7 @@ export default function ConfirmDialog({
             {cancelLabel}
           </button>
           <button type="button" className="btn danger" disabled={busy} aria-busy={busy} onClick={onConfirm}>
-            {busy ? "Logging out..." : confirmLabel}
+            {busy ? busyLabel : confirmLabel}
           </button>
         </div>
       </section>

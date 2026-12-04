@@ -7,7 +7,7 @@ const router = Router();
 router.param("id", validateUuidParam);
 
 const FIELDS =
-  "id, title, origin_name, destination_name, source, total_fare, total_minutes, avg_rating, rating_count, verified_count, outdated_count, created_at, author_id, is_hidden, author:profiles!routes_author_id_fkey(username)";
+  "id, title, origin_name, destination_name, source, total_fare, total_minutes, avg_rating, rating_count, verified_count, outdated_count, created_at, author_id, is_hidden, author:profiles!routes_author_id_fkey(username, contributor_level)";
 
 async function visibleRoute(id) {
   const { data } = await supabase
@@ -51,6 +51,7 @@ async function addProfileCounts(profiles) {
         full_name: profile.full_name,
         avatar_url: profile.avatar_url,
         bio: profile.bio,
+        contributor_level: profile.contributor_level,
         followers: followers.count || 0,
         routes: routes.count || 0,
       };
@@ -72,6 +73,7 @@ async function addFollowerCounts(profiles) {
         full_name: profile.full_name,
         avatar_url: profile.avatar_url,
         bio: profile.bio,
+        contributor_level: profile.contributor_level,
         followers: count || 0,
       };
     })
@@ -82,7 +84,7 @@ async function profilesForIds(ids) {
   if (!ids.length) return { data: [], error: null };
   return supabase
     .from("profiles")
-    .select("id, username, full_name, avatar_url, bio")
+    .select("id, username, full_name, avatar_url, bio, contributor_level")
     .in("id", ids);
 }
 
@@ -111,7 +113,7 @@ router.get("/users", requireAuth, async (req, res) => {
   try {
     const { data, error } = await supabase
       .from("profiles")
-      .select("id, username, full_name, avatar_url, bio")
+      .select("id, username, full_name, avatar_url, bio, contributor_level")
       .or(searchConditions.join(","))
       .order("username")
       .limit(20);
@@ -174,7 +176,7 @@ router.get("/users/suggested", requireAuth, async (req, res) => {
     const { data: profiles, error: profilesError } = await activeProfileFilter(
       supabase
         .from("profiles")
-        .select("id, username, full_name, avatar_url, bio")
+        .select("id, username, full_name, avatar_url, bio, contributor_level")
         .in("id", candidates)
         .eq("role", "commuter")
     );
@@ -224,7 +226,7 @@ router.get("/me/following-profiles", requireAuth, async (req, res) => {
   if (!ids.length) return res.json([]);
   const { data, error } = await supabase
     .from("profiles")
-    .select("id, username, full_name, avatar_url, bio")
+    .select("id, username, full_name, avatar_url, bio, contributor_level")
     .in("id", ids);
   if (error) return res.status(500).json({ error: "Could not load followed commuters" });
 

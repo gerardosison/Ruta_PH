@@ -3,13 +3,16 @@ import { ChevronLeft, ChevronRight, ChevronUp, Grip } from "lucide-react";
 
 const SHEET_STATES = ["peek", "half", "full"];
 const SHEET_HEIGHTS = { peek: 124, half: 0.5, full: 0.9 };
-const MOBILE_TAB_BAR_FALLBACK_HEIGHT = 64;
+
+function mobileAvailableHeight() {
+  const headerHeight = document.querySelector(".mobile-topbar")?.getBoundingClientRect().height || 0;
+  return Math.max(0, window.innerHeight - headerHeight);
+}
 
 function heightFor(state) {
   if (state === "peek") return SHEET_HEIGHTS.peek;
-  if (state === "full") return window.innerHeight * SHEET_HEIGHTS.full;
   const height = SHEET_HEIGHTS[state];
-  return window.innerHeight * height;
+  return mobileAvailableHeight() * height;
 }
 
 export default function MapShell({ panel, map, panelLabel = "Route search and discoveries", sheetState = "peek", onSheetStateChange }) {
@@ -20,30 +23,12 @@ export default function MapShell({ panel, map, panelLabel = "Route search and di
   const [panelCollapsed, setPanelCollapsed] = useState(false);
   const [expandedSheetState, setExpandedSheetState] = useState(sheetState);
   const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 767px)").matches);
-  const [mobileTabBarHeight, setMobileTabBarHeight] = useState(MOBILE_TAB_BAR_FALLBACK_HEIGHT);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 767px)");
     const update = (event) => setMobile(event.matches);
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
-  }, []);
-
-  useEffect(() => {
-    const tabBar = document.querySelector(".mobile-tab-bar");
-    const updateHeight = () => {
-      setMobileTabBarHeight(
-        tabBar?.getBoundingClientRect().height || MOBILE_TAB_BAR_FALLBACK_HEIGHT
-      );
-    };
-    const resizeObserver = tabBar ? new ResizeObserver(updateHeight) : null;
-    if (resizeObserver) resizeObserver.observe(tabBar);
-    window.addEventListener("resize", updateHeight);
-    Promise.resolve().then(updateHeight);
-    return () => {
-      resizeObserver?.disconnect();
-      window.removeEventListener("resize", updateHeight);
-    };
   }, []);
 
   const mapWithPadding = useMemo(() => {
@@ -54,13 +39,13 @@ export default function MapShell({ panel, map, panelLabel = "Route search and di
         ...map.props.padding,
         ...(mobile ? {
           bottom: panelCollapsed
-            ? 24 + mobileTabBarHeight
-            : heightFor(sheetState) + mobileTabBarHeight,
+            ? 24
+            : heightFor(sheetState),
         } : {}),
         ...(!mobile && panelCollapsed ? { left: 24 } : {}),
       },
     });
-  }, [map, mobile, mobileTabBarHeight, panelCollapsed, sheetState]);
+  }, [map, mobile, panelCollapsed, sheetState]);
 
   function onPointerDown(event) {
     if (!mobile || panelCollapsed) return;

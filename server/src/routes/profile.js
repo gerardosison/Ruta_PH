@@ -5,6 +5,13 @@ import { rateLimit } from "express-rate-limit";
 import { supabase } from "../supabaseClient.js";
 import { requireAuth } from "../middleware/auth.js";
 import { detectAvatarFileType } from "../lib/avatarValidation.js";
+import {
+  BADGE_LABELS,
+  buildProgressRequirements,
+  loadBadgeThresholds,
+  nextBadgeTier,
+  normalizeContributorStats,
+} from "../lib/contributorBadges.js";
 
 const router = Router();
 const AVATAR_BUCKET = "avatars";
@@ -18,7 +25,15 @@ const avatarUploadLimiter = rateLimit({
   legacyHeaders: false,
   handler: (req, res) => res.status(429).json({ error: "You can upload up to 10 profile photos per hour" }),
 });
-const PROFILE_FIELDS = "id, username, full_name, bio, avatar_url, role, warning_count, is_suspended, suspended_until, ai_daily_limit, created_at";
+const badgeProgressLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 30,
+  keyGenerator: (req) => `user:${req.user.id}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (_req, res) => res.status(429).json({ error: "Too many badge progress requests. Try again shortly." }),
+});
+const PROFILE_FIELDS = "id, username, full_name, bio, avatar_url, role, warning_count, is_suspended, suspended_until, ai_daily_limit, contributor_level, created_at";
 
 function existingAvatarObject(url, userId) {
   if (!url) return null;
@@ -43,6 +58,51 @@ function isMissingAvatarBucket(error) {
 // Get my own profile
 router.get("/me", requireAuth, (req, res) => {
   res.json(req.profile);
+});
+
+router.get("/me/badge-progress", requireAuth, badgeProgressLimiter, async (req, res) => {
+  const [{ data: profile, error: profileError }, { data: stats, error: statsError }, thresholdsResult] =
+    await Promise.all([
+      supabase
+        .from("profiles")
+        .select("contributor_level, badge_override, created_at")
+        .eq("id", req.user.id)
+        .single(),
+      supabase.rpc("contributor_stats", { uid: req.user.id }),
+      loadBadgeThresholds(supabase).then(
+        (value) => ({ value, error: null }),
+        (error) => ({ value: null, error })
+      ),
+    ]);
+
+  if (profileError) return res.status(500).json({ error: "Could not load badge progress" });
+  if (statsError) return res.status(500).json({ error: "Could not load badge statistics" });
+  if (thresholdsResult.error) {
+    console.error("Could not load badge thresholds");
+    return res.status(500).json({ error: "Could not load badge progress" });
+  }
+
+  const normalized = normalizeContributorStats(stats, profile.created_at);
+  if (normalized.error) return res.status(500).json({ error: normalized.error });
+
+  const next = nextBadgeTier(profile.contributor_level);
+  const override = profile.badge_override ?? null;
+  return res.json({
+    level: profile.contributor_level,
+    override,
+    ...(override !== null ? { override_message: "Your badge level is set by an admin." } : {}),
+    stats,
+    next: next
+      ? {
+          tier: next,
+          label: BADGE_LABELS[next],
+          requirements: buildProgressRequirements(
+            thresholdsResult.value[next],
+            normalized.values
+          ),
+        }
+      : null,
+  });
 });
 
 // Update my profile (only safe fields)
@@ -148,7 +208,7 @@ router.delete("/me/avatar", requireAuth, async (req, res) => {
 router.get("/:username", requireAuth, async (req, res) => {
   const { data: p } = await supabase
     .from("profiles")
-    .select("id, username, full_name, bio, avatar_url, created_at")
+    .select("id, username, full_name, bio, avatar_url, contributor_level, created_at")
     .eq("username", req.params.username)
     .single();
   if (!p) return res.status(404).json({ error: "User not found" });

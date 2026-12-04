@@ -5,6 +5,8 @@ import PageHeader from "../components/PageHeader";
 import { EmptyState } from "../components/StatusMessage";
 import { api } from "../lib/api";
 import Avatar from "../components/Avatar";
+import ContributorBadge from "../components/ContributorBadge";
+import { badgeLabel } from "../lib/badges";
 
 function relativeTime(value) {
   const seconds = (new Date(value).getTime() - Date.now()) / 1000;
@@ -13,10 +15,19 @@ function relativeTime(value) {
   return new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }).format(Math.round(seconds / size), unit);
 }
 
-function summary(item) {
+function NotificationSummary({ item }) {
+  if (item.type === "badge") {
+    return <>You earned the {badgeLabel(item.badge_level) || "Contributor"} badge</>;
+  }
   const actor = item.actor?.username || "A commuter";
-  if (item.type === "rating") return `${actor} rated your route ${item.route?.title || "a route"} ${item.stars} ${item.stars === 1 ? "star" : "stars"}`;
-  return `${actor} commented on ${item.route?.title || "a route"}: ${item.comment?.body || "Comment unavailable"}`;
+  return (
+    <>
+      {actor} <ContributorBadge level={item.actor?.contributor_level} size="sm" />
+      {item.type === "rating"
+        ? <> rated your route {item.route?.title || "a route"} {item.stars} {item.stars === 1 ? "star" : "stars"}</>
+        : <> commented on {item.route?.title || "a route"}: {item.comment?.body || "Comment unavailable"}</>}
+    </>
+  );
 }
 
 export default function Notifications() {
@@ -63,7 +74,8 @@ export default function Notifications() {
     if (wasUnread) setUnreadCount((count) => Math.max(0, count - 1));
     try {
       if (wasUnread) await api(`/notifications/${item.id}/read`, { method: "PATCH" });
-      if (item.route?.id) navigate(`/routes/${item.route.id}#comments`);
+    if (item.type === "badge") navigate("/profile");
+    else if (item.route?.id) navigate(`/routes/${item.route.id}#comments`);
     } catch (requestError) {
       setError(requestError.message);
       setItems((current) => current.map((row) => row.id === item.id ? { ...row, is_read: item.is_read } : row));
@@ -122,13 +134,19 @@ export default function Notifications() {
         {items.map((item) => (
           <li key={item.id} className={item.is_read ? "" : "unread"}>
             <button type="button" className="notification-open" onClick={() => openItem(item)}>
-              <Avatar
-                src={item.actor?.avatar_url}
-                name={item.actor?.username || "Commuter"}
-                className="notification-avatar"
-                fallbackClassName="notification-avatar"
-              />
-              <span className="notification-copy"><strong>{summary(item)}</strong><small>{relativeTime(item.created_at)}</small></span>
+              {item.type === "badge" ? (
+                <span className="notification-avatar notification-badge-avatar">
+                  <ContributorBadge level={item.badge_level} size="md" />
+                </span>
+              ) : (
+                <Avatar
+                  src={item.actor?.avatar_url}
+                  name={item.actor?.username || "Commuter"}
+                  className="notification-avatar"
+                  fallbackClassName="notification-avatar"
+                />
+              )}
+              <span className="notification-copy"><strong className="notification-summary"><NotificationSummary item={item} /></strong><small>{relativeTime(item.created_at)}</small></span>
               {!item.is_read && <span className="notification-unread-dot" aria-label="Unread" />}
             </button>
             <button type="button" className="notification-delete btn-ghost" aria-label="Delete notification" onClick={() => removeItem(item.id)}><Trash2 size={16} aria-hidden="true" /></button>

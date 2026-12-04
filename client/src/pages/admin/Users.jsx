@@ -3,11 +3,21 @@ import { api } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import { EmptyState, LoadingState } from "../../components/StatusMessage";
 import Avatar from "../../components/Avatar";
+import ContributorBadge from "../../components/ContributorBadge";
+import ConfirmDialog from "../../components/ConfirmDialog";
 import { Bell, Bot, LockKeyhole, LockKeyholeOpen } from "lucide-react";
 
 function formatDate(value) {
   return value ? new Date(value).toLocaleString() : "Until lifted";
 }
+
+const OVERRIDE_LABELS = {
+  automatic: "Automatic",
+  contributor: "Contributor",
+  trusted: "Trusted commuter",
+  master: "Route Master",
+  none: "No badge",
+};
 
 export default function AdminUsers() {
   const { profile } = useAuth();
@@ -17,6 +27,8 @@ export default function AdminUsers() {
   const [result, setResult] = useState(null);
   const [busyId, setBusyId] = useState("");
   const [actionError, setActionError] = useState("");
+  const [pendingOverride, setPendingOverride] = useState(null);
+  const [overrideError, setOverrideError] = useState("");
 
   const requestKey = `${appliedQuery}|${version}`;
 
@@ -117,6 +129,29 @@ export default function AdminUsers() {
     );
   }
 
+  function requestBadgeOverride(user, value) {
+    setPendingOverride({ user, value });
+    setOverrideError("");
+  }
+
+  async function confirmBadgeOverride() {
+    if (!pendingOverride || busyId) return;
+    setBusyId(pendingOverride.user.id);
+    setOverrideError("");
+    try {
+      await api(`/admin/users/${pendingOverride.user.id}/badge`, {
+        method: "PATCH",
+        body: { override: pendingOverride.value === "automatic" ? null : pendingOverride.value },
+      });
+      setPendingOverride(null);
+      setVersion((current) => current + 1);
+    } catch (error) {
+      setOverrideError(error.message);
+    } finally {
+      setBusyId("");
+    }
+  }
+
   function submitSearch(event) {
     event.preventDefault();
     setAppliedQuery(query.trim());
@@ -143,10 +178,12 @@ export default function AdminUsers() {
       {current && !current.error && users.length === 0 && <EmptyState>No users found.</EmptyState>}
       {current && !current.error && users.length > 0 && (
         <div className="admin-table-wrap">
-          <table className="admin-table">
+          <table className="admin-table admin-users-table">
             <thead>
               <tr>
                 <th>User</th>
+                <th>Badge</th>
+                <th>Override</th>
                 <th>Warnings</th>
                 <th>Suspension</th>
                 <th>AI limit</th>
@@ -175,6 +212,24 @@ export default function AdminUsers() {
                           {user.role === "admin" && <span className="badge">Admin</span>}
                         </span>
                       </div>
+                    </td>
+                    <td><ContributorBadge level={user.contributor_level} size="sm" showLabel /></td>
+                    <td>
+                      <label className="sr-only" htmlFor={`badge-override-${user.id}`}>Badge override for {user.username}</label>
+                      <select
+                        id={`badge-override-${user.id}`}
+                        className="badge-override-select"
+                        value={pendingOverride?.user.id === user.id
+                          ? pendingOverride.value
+                          : user.badge_override || "automatic"}
+                        disabled={Boolean(busyId)}
+                        onChange={(event) => requestBadgeOverride(user, event.target.value)}
+                      >
+                        {Object.entries(OVERRIDE_LABELS).map(([value, label]) => (
+                          <option key={value} value={value}>{label}</option>
+                        ))}
+                      </select>
+                      {user.badge_override != null && <span className="badge-override-chip">Override</span>}
                     </td>
                     <td><span className={`badge ${(user.warning_count ?? 0) > 0 ? "admin-status-warned" : ""}`}>{user.warning_count ?? 0} warnings</span></td>
                     <td>{user.is_suspended ? <span className="badge admin-status-suspended">Suspended - {formatDate(user.suspended_until)}</span> : <span className="badge admin-status-active">Active</span>}</td>
@@ -225,6 +280,19 @@ export default function AdminUsers() {
           </table>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(pendingOverride)}
+        title="Change badge override"
+        message={pendingOverride
+          ? `Set ${pendingOverride.user.username}'s badge to ${OVERRIDE_LABELS[pendingOverride.value]}? Automatic uses the rules.`
+          : ""}
+        error={overrideError}
+        confirmLabel="Set override"
+        busyLabel="Saving…"
+        busy={Boolean(busyId)}
+        onCancel={() => { if (!busyId) setPendingOverride(null); }}
+        onConfirm={confirmBadgeOverride}
+      />
     </section>
   );
 }

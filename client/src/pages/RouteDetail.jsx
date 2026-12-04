@@ -7,6 +7,7 @@ import MapShell from "../components/MapShell";
 import MapView from "../components/MapView";
 import RouteResult from "../components/RouteResult";
 import Feedback from "../components/Feedback";
+import ContributorBadge from "../components/ContributorBadge";
 import { EmptyState } from "../components/StatusMessage";
 import { buildRouteSegments } from "../lib/routeSegments";
 
@@ -177,7 +178,7 @@ export default function RouteDetail() {
           onSegmentSelect={selectSegment}
         />
         {route.author?.username ? (
-          <p className="route-author">Posted by <Link to={profile ? `/u/${encodeURIComponent(route.author.username)}` : `/login?redirect=${encodeURIComponent(`/u/${route.author.username}`)}`}>{route.author.username}</Link></p>
+          <p className="route-author">Posted by <Link to={profile ? `/u/${encodeURIComponent(route.author.username)}` : `/login?redirect=${encodeURIComponent(`/u/${route.author.username}`)}`}>{route.author.username}</Link> <ContributorBadge level={route.author.contributor_level} size="sm" /></p>
         ) : route.source === "community" ? <p className="route-author">Posted by Deleted user</p> : null}
         {route.notes && <p className="route-notes">{route.notes}</p>}
 

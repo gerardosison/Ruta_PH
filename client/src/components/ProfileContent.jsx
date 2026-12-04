@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { Check } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
 import Avatar from "./Avatar";
 import RouteCard from "./RouteCard";
 import UserCard from "./UserCard";
+import ContributorBadge from "./ContributorBadge";
 
 const profileTabs = ["routes", "followers", "following"];
 
@@ -78,9 +80,91 @@ function UserSkeleton() {
   );
 }
 
+function progressPercent(requirement) {
+  if (requirement.id === "max_upheld") return requirement.met ? 100 : 0;
+  if (requirement.needed <= 0) return requirement.met ? 100 : 0;
+  return Math.max(0, Math.min(100, (requirement.current / requirement.needed) * 100));
+}
+
+function formatProgress(value) {
+  return Number.isInteger(value) ? String(value) : Number(value).toFixed(1);
+}
+
+function BadgeProgress() {
+  const [version, setVersion] = useState(0);
+  const [result, setResult] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve()
+      .then(() => api("/profiles/me/badge-progress"))
+      .then((progress) => {
+        if (!cancelled) setResult({ progress, error: "" });
+      })
+      .catch((error) => {
+        if (!cancelled) setResult({ progress: null, error: error.message });
+      });
+    return () => { cancelled = true; };
+  }, [version]);
+
+  function retry() {
+    setResult(null);
+    setVersion((current) => current + 1);
+  }
+
+  return (
+    <section className="card badge-progress-card" aria-labelledby="badge-progress-heading">
+      <h2 id="badge-progress-heading">Badge progress</h2>
+      {!result && <p role="status">Loading badge progress…</p>}
+      {result?.error && (
+        <div className="profile-list-status">
+          <p className="error" role="alert">{result.error}</p>
+          <button type="button" className="btn-secondary" onClick={retry}>Try again</button>
+        </div>
+      )}
+      {result?.progress && (
+        <>
+          <p className="badge-progress-current">
+            <strong>Current level:</strong>
+            {result.progress.level
+              ? <ContributorBadge level={result.progress.level} size="md" showLabel />
+              : <span>No badge yet</span>}
+          </p>
+          {result.progress.override !== null && <p className="badge-progress-note">Set by an admin.</p>}
+          {result.progress.next ? (
+            <div>
+              <h3>Working toward {result.progress.next.label}</h3>
+              <ul className="badge-progress-requirements">
+                {result.progress.next.requirements.map((requirement) => (
+                  <li className="badge-progress-requirement" key={requirement.id}>
+                    <span>{requirement.text}</span>
+                    <strong>
+                      {formatProgress(requirement.current)} / {formatProgress(requirement.needed)}
+                      {requirement.met && <Check size={16} aria-label="Met" />}
+                    </strong>
+                    <progress
+                      value={progressPercent(requirement)}
+                      max={100}
+                      aria-label={`${requirement.text}: ${formatProgress(requirement.current)} / ${formatProgress(requirement.needed)}`}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <div className="list-empty-state"><p>You have reached the highest badge level.</p></div>
+          )}
+          <p className="badge-progress-note">Badges are based on community activity, are not an identity check, and can change.</p>
+        </>
+      )}
+    </section>
+  );
+}
+
 export default function ProfileContent({
   profile,
   isOwnProfile = false,
+  showBadgeProgress = false,
   action,
   afterHeader,
   onUserFollowChange,
@@ -295,12 +379,16 @@ export default function ProfileContent({
           fallbackClassName="profile-avatar profile-avatar-fallback"
         />
         <div className="profile-heading-copy">
-          <h1>{profile.full_name || username}</h1>
+          <h1 className="profile-name-line">
+            {profile.full_name || username}
+            <ContributorBadge level={profile.contributor_level} size="sm" showLabel />
+          </h1>
           <p className="profile-username">@{username}</p>
           {profile.bio && <p className="profile-bio">{profile.bio}</p>}
         </div>
         {action && <div className="profile-heading-action">{action}</div>}
       </header>
+      {showBadgeProgress && <BadgeProgress />}
       {afterHeader}
       <ProfileTabs
         activeTab={activeTab}

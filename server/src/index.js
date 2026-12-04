@@ -17,6 +17,7 @@ import placesRoutes from "./routes/places.js";
 import accountRoutes from "./routes/account.js";
 import authRoutes from "./routes/auth.js";
 import linesRoutes from "./routes/lines.js";
+import badgeRoutes from "./routes/badges.js";
 
 if (!process.env.NOMINATIM_CONTACT?.trim()) {
   console.warn("NOMINATIM_CONTACT is missing; set a contact email or URL for Nominatim requests.");
@@ -89,6 +90,7 @@ app.use(
 app.use(express.json({ limit: "100kb" }));
 
 app.use("/api/profiles", profileRoutes);
+app.use("/api", badgeRoutes);
 app.use("/api/search", searchRoutes);
 app.use("/api/routes", routeRoutes);
 app.use("/api/routes", communityRoutes);

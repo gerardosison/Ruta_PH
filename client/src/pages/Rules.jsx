@@ -19,6 +19,11 @@ export default function Rules() {
           <li>Respect other commuters and use ratings, comments, and reports honestly.</li>
         </ul>
       </section>
+      <section className="card settings-section">
+        <h2>Contributor badges</h2>
+        <p>Contributor badges recognize different levels of helpful community participation: Contributor, Trusted commuter, and Route Master.</p>
+        <p>Badges are earned through community activity and may change or be lost as that activity changes. They are not identity verification, and moderators may grant or remove a badge.</p>
+      </section>
     </div>
   );
 }

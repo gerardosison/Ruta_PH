@@ -64,6 +64,13 @@ export default function AdminDashboard() {
           <p>Rate limited (7 days): {stats.ai_usage.rate_limited}</p>
           <Link to="/admin/ai-usage">View details</Link>
         </section>
+        <section className="card admin-panel badge-count-panel">
+          <h2>Contributor badges</h2>
+          <p>Contributor: {stats.contributor_levels.contributor}</p>
+          <p>Trusted commuter: {stats.contributor_levels.trusted}</p>
+          <p>Route Master: {stats.contributor_levels.master}</p>
+          <p>No badge: {stats.contributor_levels.none}</p>
+        </section>
       </div>
 
       <section className="card admin-panel">

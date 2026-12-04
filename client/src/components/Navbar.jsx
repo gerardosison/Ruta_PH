@@ -12,7 +12,6 @@ import {
   LogIn,
   LogOut,
   Map,
-  MoreHorizontal,
   PanelLeftClose,
   Plus,
   Route,
@@ -21,7 +20,6 @@ import {
   Truck,
   UserPlus,
   Users,
-  X,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
@@ -29,25 +27,17 @@ import NotificationMenu from "./NotificationMenu";
 import Avatar from "./Avatar";
 import BrandLogo from "./BrandLogo";
 import ConfirmDialog from "./ConfirmDialog";
+import ContributorBadge from "./ContributorBadge";
 
 const iconProps = { size: 18, strokeWidth: 1.75, "aria-hidden": true };
-const primaryLinks = [
-  { to: "/", label: "Explore", Icon: Map, end: true, sidebar: true, more: true, mobileTab: true },
-  { to: "/routes", label: "Routes", Icon: Route, sidebar: true, more: true, mobileTab: true },
-  { to: "/saved", label: "Saved", Icon: Bookmark, requiresSession: true, sidebar: true, more: true },
-  { to: "/people", label: "People", Icon: Users, requiresSession: true, sidebar: true, more: true },
-];
-const toolLinks = [
-  { to: "/locate", label: "Find a place", Icon: LocateFixed, sidebar: true, more: true },
-];
-const footerLinks = [
-  { to: "/settings", label: "Settings", Icon: Settings, sidebar: true, more: true },
-  { to: "/rules", label: "Rules & Conditions", Icon: BookOpen, sidebar: true, more: true },
-];
-const mobileMoreLinks = [
-  ...primaryLinks.filter((item) => item.more && item.requiresSession),
-  ...toolLinks.filter((item) => item.more),
-  ...footerLinks.filter((item) => item.more),
+const navLinks = [
+  { to: "/", label: "Explore", Icon: Map, end: true, section: "primary" },
+  { to: "/routes", label: "Routes", Icon: Route, section: "primary" },
+  { to: "/saved", label: "Saved", Icon: Bookmark, requiresSession: true, section: "primary" },
+  { to: "/people", label: "People", Icon: Users, requiresSession: true, section: "primary" },
+  { to: "/locate", label: "Find a place", Icon: LocateFixed, section: "tools" },
+  { to: "/settings", label: "Settings", Icon: Settings, requiresSession: true, section: "footer" },
+  { to: "/rules", label: "Rules & Conditions", Icon: BookOpen, section: "footer" },
 ];
 const adminLinks = [
   { to: "/admin", label: "Dashboard", Icon: LayoutDashboard, end: true },
@@ -66,6 +56,7 @@ function NavItem({
   end = false,
   className = "",
   collapsed = false,
+  mobile = false,
   badge,
   badgeError = false,
 }) {
@@ -83,13 +74,13 @@ function NavItem({
       end={end}
       title={title}
       aria-label={accessibleLabel}
-      className={({ isActive }) => `sidebar-link${isActive ? " active" : ""}${className ? ` ${className}` : ""}`}
+      className={({ isActive }) => `${mobile ? "mobile-nav-link" : "sidebar-link"}${isActive ? " active" : ""}${className ? ` ${className}` : ""}`}
       onClick={onClick}
     >
       <Icon {...iconProps} />
-      <span className="sidebar-label">{label}</span>
-      {badgeError && <span className="sidebar-nav-count sidebar-nav-count-error" aria-label="Could not load open reports count">!</span>}
-      {badge != null && !badgeError && <span className="sidebar-nav-count" aria-label={`${badge} open reports`}>{badge > 99 ? "99+" : badge}</span>}
+      <span className={mobile ? "mobile-nav-label" : "sidebar-label"}>{label}</span>
+      {badgeError && <span className={mobile ? "mobile-nav-count mobile-nav-count-error" : "sidebar-nav-count sidebar-nav-count-error"} aria-label="Could not load open reports count">!</span>}
+      {badge != null && !badgeError && <span className={mobile ? "mobile-nav-count" : "sidebar-nav-count"} aria-label={`${badge} open reports`}>{badge > 99 ? "99+" : badge}</span>}
     </NavLink>
   );
 }
@@ -102,28 +93,6 @@ function AccountAvatar({ profile, mobile = false }) {
       className={mobile ? "mobile-user-avatar" : "sidebar-avatar-image"}
       fallbackClassName={mobile ? "mobile-user-avatar mobile-user-avatar-fallback" : "sidebar-avatar-fallback"}
     />
-  );
-}
-
-function MoreItem({ to, label, Icon, onClick, end = false, badge, badgeError = false }) {
-  const accessibleLabel = badgeError
-    ? `${label}, open report count unavailable`
-    : badge != null
-      ? `${label}, ${badge} open reports`
-      : label;
-  return (
-    <NavLink
-      to={to}
-      end={end}
-      className={({ isActive }) => `more-sheet-link${isActive ? " active" : ""}`}
-      aria-label={accessibleLabel}
-      onClick={onClick}
-    >
-      <Icon {...iconProps} />
-      <span>{label}</span>
-      {badgeError && <span className="more-nav-count more-nav-count-error" aria-label="Could not load open reports count">!</span>}
-      {badge != null && !badgeError && <span className="more-nav-count" aria-label={`${badge} open reports`}>{badge > 99 ? "99+" : badge}</span>}
-    </NavLink>
   );
 }
 
@@ -148,7 +117,8 @@ export default function Navbar({ children }) {
   });
   const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 767px)").matches);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileTabsHidden, setMobileTabsHidden] = useState(false);
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [logoutError, setLogoutError] = useState("");
@@ -162,12 +132,12 @@ export default function Navbar({ children }) {
   }));
   const [openReports, setOpenReports] = useState({ count: null, error: "" });
   const sidebarNavRef = useRef(null);
-  const moreSheetRef = useRef(null);
-  const moreButtonRef = useRef(null);
-  const moreCloseRef = useRef(null);
+  const mobileMenuRef = useRef(null);
+  const mobileMenuButtonRef = useRef(null);
   const logoutReturnFocusRef = useRef(null);
-  const wasMoreOpenRef = useRef(false);
-  const restoreMoreFocusRef = useRef(true);
+  const wasMobileMenuOpenRef = useRef(false);
+  const restoreMobileMenuFocusRef = useRef(true);
+  const previousPathRef = useRef(location.pathname);
   const username = profile?.username || "User";
   const isAdminRoute = location.pathname.startsWith("/admin");
   const showAdmin = !authLoading && isAdmin;
@@ -189,11 +159,61 @@ export default function Navbar({ children }) {
     const media = window.matchMedia("(max-width: 767px)");
     const update = (event) => {
       setMobile(event.matches);
-      if (!event.matches) setMoreOpen(false);
+      if (!event.matches) {
+        restoreMobileMenuFocusRef.current = false;
+        setMobileMenuOpen(false);
+      }
     };
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!mobile || isMapPage) {
+      Promise.resolve().then(() => {
+        if (!cancelled) setMobileTabsHidden(false);
+      });
+      return () => { cancelled = true; };
+    }
+
+    let previousScrollY = window.scrollY;
+    const handleScroll = () => {
+      const currentScrollY = window.scrollY;
+      if (currentScrollY <= 8) {
+        setMobileTabsHidden(false);
+        previousScrollY = currentScrollY;
+      } else if (currentScrollY > previousScrollY + 4) {
+        setMobileTabsHidden(true);
+        previousScrollY = currentScrollY;
+      } else if (currentScrollY < previousScrollY - 4) {
+        setMobileTabsHidden(false);
+        previousScrollY = currentScrollY;
+      }
+    };
+
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    Promise.resolve().then(() => {
+      if (!cancelled) setMobileTabsHidden(false);
+    });
+    return () => {
+      cancelled = true;
+      window.removeEventListener("scroll", handleScroll);
+    };
+  }, [isMapPage, location.pathname, mobile]);
+
+  useEffect(() => {
+    if (previousPathRef.current === location.pathname) return undefined;
+    previousPathRef.current = location.pathname;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) {
+        restoreMobileMenuFocusRef.current = true;
+        setMobileMenuOpen(false);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [location.pathname]);
 
   // Always start the sidebar list from the top after navigating, so Explore
   // (and the Admin group) are never left scrolled out of view.
@@ -252,61 +272,64 @@ export default function Navbar({ children }) {
   }, []);
 
   useEffect(() => {
-    if (!moreOpen) {
-      if (wasMoreOpenRef.current) {
-        if (restoreMoreFocusRef.current) moreButtonRef.current?.focus();
-        wasMoreOpenRef.current = false;
-        restoreMoreFocusRef.current = true;
+    if (!mobileMenuOpen) {
+      if (wasMobileMenuOpenRef.current) {
+        if (restoreMobileMenuFocusRef.current) mobileMenuButtonRef.current?.focus();
+        wasMobileMenuOpenRef.current = false;
+        restoreMobileMenuFocusRef.current = true;
       }
       return undefined;
     }
 
-    wasMoreOpenRef.current = true;
-    Promise.resolve().then(() => moreCloseRef.current?.focus());
+    wasMobileMenuOpenRef.current = true;
+    Promise.resolve().then(() => {
+      mobileMenuRef.current?.querySelector("a[href], button:not(:disabled)")?.focus();
+    });
 
     function handleKeyDown(event) {
       if (event.key === "Escape") {
         event.preventDefault();
-        restoreMoreFocusRef.current = true;
-        setMoreOpen(false);
+        closeMobileMenu();
         return;
       }
-      if (event.key !== "Tab" || !moreSheetRef.current) return;
-      const focusable = [...moreSheetRef.current.querySelectorAll(
+      if (event.key !== "Tab" || !mobileMenuRef.current) return;
+      const focusable = [...mobileMenuRef.current.querySelectorAll(
         "a[href], button:not(:disabled), [tabindex]:not([tabindex='-1'])"
       )].filter((element) => element.getClientRects().length > 0);
       if (!focusable.length) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      if (event.shiftKey && (
+        document.activeElement === first ||
+        !mobileMenuRef.current.contains(document.activeElement)
+      )) {
         event.preventDefault();
         last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
+      } else if (!event.shiftKey && (
+        document.activeElement === last ||
+        !mobileMenuRef.current.contains(document.activeElement)
+      )) {
         event.preventDefault();
         first.focus();
       }
     }
 
     function handleOutsidePointer(event) {
-      if (moreSheetRef.current?.contains(event.target) || moreButtonRef.current?.contains(event.target)) return;
-      restoreMoreFocusRef.current = false;
-      setMoreOpen(false);
+      if (mobileMenuRef.current?.contains(event.target) || mobileMenuButtonRef.current?.contains(event.target)) return;
+      closeMobileMenu();
     }
 
     document.addEventListener("keydown", handleKeyDown);
     document.addEventListener("pointerdown", handleOutsidePointer);
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("pointerdown", handleOutsidePointer);
-      document.body.style.overflow = previousOverflow;
     };
-  }, [moreOpen]);
+  }, [mobileMenuOpen]);
 
-  function closeMore(restoreFocus = true) {
-    restoreMoreFocusRef.current = restoreFocus;
-    setMoreOpen(false);
+  function closeMobileMenu(restoreFocus = true) {
+    restoreMobileMenuFocusRef.current = restoreFocus;
+    setMobileMenuOpen(false);
   }
 
   function toggleSidebar() {
@@ -319,11 +342,11 @@ export default function Navbar({ children }) {
     }
   }
 
-  function requestLogout(event, fromMoreSheet = false) {
-    logoutReturnFocusRef.current = fromMoreSheet ? moreButtonRef.current : event.currentTarget;
+  function requestLogout(event, fromMobileMenu = false) {
+    logoutReturnFocusRef.current = fromMobileMenu ? mobileMenuButtonRef.current : event.currentTarget;
     setLogoutError("");
     setLogoutDialogOpen(true);
-    if (fromMoreSheet) closeMore(false);
+    if (fromMobileMenu) closeMobileMenu(false);
   }
 
   function cancelLogout() {
@@ -337,7 +360,7 @@ export default function Navbar({ children }) {
     setLogoutError("");
     try {
       await logout();
-      closeMore(false);
+      closeMobileMenu(false);
       setLogoutDialogOpen(false);
       navigate("/login", { replace: true, state: { loggedOut: true } });
     } catch (error) {
@@ -347,9 +370,9 @@ export default function Navbar({ children }) {
     }
   }
 
-  function toggleMore() {
-    restoreMoreFocusRef.current = true;
-    setMoreOpen((open) => !open);
+  function toggleMobileMenu() {
+    restoreMobileMenuFocusRef.current = true;
+    setMobileMenuOpen((open) => !open);
   }
 
   function toggleDesktopAdmin() {
@@ -370,6 +393,7 @@ export default function Navbar({ children }) {
         end={end}
         onClick={onClick}
         collapsed={collapsed}
+        mobile={onClick != null}
         badge={to === "/admin/reports" ? reportBadge : undefined}
         badgeError={to === "/admin/reports" && Boolean(openReports.error)}
       />
@@ -378,7 +402,56 @@ export default function Navbar({ children }) {
 
   return (
     <div className={`app-shell${collapsed ? " sidebar-collapsed" : ""}${mobile ? " app-mobile" : ""}${keyboardOpen ? " keyboard-open" : ""}`}>
-      {moreOpen && <div className="mobile-more-backdrop" aria-hidden="true" />}
+      <header className={`mobile-topbar${mobileTabsHidden && !isMapPage ? " tabs-hidden" : ""}${isMapPage ? " map-page" : ""}`}>
+        <div className="mobile-topbar-row">
+          <Link to="/" className="mobile-topbar-brand" aria-label="Ruta PH home">
+            <BrandLogo className="mobile-topbar-logo" />
+            <strong>Ruta PH</strong>
+          </Link>
+          <span className="mobile-topbar-spacer" aria-hidden="true" />
+          {session ? (
+            <div className="mobile-topbar-actions">
+              <NotificationMenu key={session.user?.id || "signed-in"} mobile active={mobile} />
+              <NavLink to="/routes/new" className="mobile-topbar-post" aria-label="Post a route" title="Post a route">
+                <Plus size={20} strokeWidth={1.75} aria-hidden="true" />
+              </NavLink>
+              <button
+                ref={mobileMenuButtonRef}
+                type="button"
+                className="mobile-topbar-avatar-button"
+                aria-label={mobileMenuOpen ? "Close account and navigation menu" : "Open account and navigation menu"}
+                aria-haspopup="dialog"
+                aria-expanded={mobileMenuOpen}
+                aria-controls="mobile-nav-panel"
+                onClick={toggleMobileMenu}
+              >
+                <AccountAvatar profile={profile} mobile />
+              </button>
+            </div>
+          ) : (
+            <div className="mobile-topbar-guest-actions">
+              <Link to="/login" className="mobile-topbar-login">Log in</Link>
+              <Link to="/register" className="mobile-topbar-register">Register</Link>
+            </div>
+          )}
+        </div>
+        <nav className="mobile-primary-tabs" aria-label="Primary navigation">
+          {navLinks
+            .filter(({ section, requiresSession }) => section === "primary" && (!requiresSession || session))
+            .map(({ to, label, Icon, end }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                className={({ isActive }) => `mobile-tab-link${isActive ? " active" : ""}`}
+                aria-label={label}
+              >
+                <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+                <span>{label}</span>
+              </NavLink>
+            ))}
+        </nav>
+      </header>
       <aside id="app-sidebar" className="app-sidebar" aria-label="Sidebar navigation">
         <div className="sidebar-brand-row">
           <Link
@@ -440,7 +513,7 @@ export default function Navbar({ children }) {
           )}
 
           <div className="sidebar-primary-group">
-            {primaryLinks.filter((item) => item.sidebar && (!item.requiresSession || session)).map(({ to, label, Icon, end }) => (
+            {navLinks.filter((item) => item.section === "primary" && (!item.requiresSession || session)).map(({ to, label, Icon, end }) => (
               <NavItem key={to} to={to} label={label} Icon={Icon} end={end} collapsed={collapsed} />
             ))}
             {session && <NotificationMenu collapsed={collapsed} active={!mobile} />}
@@ -455,7 +528,7 @@ export default function Navbar({ children }) {
 
           <div className="sidebar-nav-group">
             <span className="sidebar-group-label">Tools</span>
-            {toolLinks.filter((item) => item.sidebar).map(({ to, label, Icon, end }) => (
+            {navLinks.filter((item) => item.section === "tools").map(({ to, label, Icon, end }) => (
               <NavItem key={to} to={to} label={label} Icon={Icon} end={end} collapsed={collapsed} />
             ))}
           </div>
@@ -473,11 +546,11 @@ export default function Navbar({ children }) {
               >
                 <AccountAvatar profile={profile} />
                 <span className="sidebar-account-copy">
-                  <strong>{username}</strong>
+                  <strong className="user-card-name">{username}<ContributorBadge level={profile?.contributor_level} size="sm" /></strong>
                   <small>View profile</small>
                 </span>
               </Link>
-              {footerLinks.filter((item) => item.sidebar).map(({ to, label, Icon, end }) => (
+              {navLinks.filter((item) => item.section === "footer").map(({ to, label, Icon, end }) => (
                 <NavItem key={to} to={to} label={label} Icon={Icon} end={end} collapsed={collapsed} />
               ))}
               <button type="button" className="sidebar-link sidebar-logout" aria-label="Log out" title={collapsed ? "Log out" : undefined} onClick={requestLogout}>
@@ -496,122 +569,90 @@ export default function Navbar({ children }) {
 
       <div className={`app-content${isMapPage ? " app-content-map" : ""}`}>{children}</div>
 
-      <nav className={`mobile-tab-bar${session ? "" : " guest"}`} aria-label="Mobile primary navigation">
-        {primaryLinks.filter((item) => item.mobileTab).map(({ to, label, Icon, end }) => (
-          <NavLink key={to} to={to} end={end} className={({ isActive }) => `mobile-tab-item${isActive ? " active" : ""}`} aria-label={label} title={label}>
-            <Icon {...iconProps} /><span>{label}</span>
-          </NavLink>
-        ))}
-        {session && (
-          <NavLink to="/routes/new" className={({ isActive }) => `mobile-tab-item mobile-tab-post${isActive ? " active" : ""}`} aria-label="Post a route" title="Post a route">
-            <span className="mobile-tab-post-icon"><Plus size={23} strokeWidth={2} aria-hidden="true" /></span>
-            <span>Post</span>
-          </NavLink>
-        )}
-        {session && <NotificationMenu key={session.user?.id || "signed-in"} mobile active={mobile} />}
+      <div className={`mobile-nav-layer${mobileMenuOpen ? " open" : ""}`} aria-hidden={!mobileMenuOpen} inert={!mobileMenuOpen}>
         <button
-          ref={moreButtonRef}
           type="button"
-          className={`mobile-tab-item mobile-tab-more${moreOpen ? " active" : ""}`}
-          aria-label="More navigation"
-          aria-haspopup="dialog"
-          aria-expanded={moreOpen}
-          aria-controls="mobile-more-sheet"
-          onClick={toggleMore}
-        >
-          <MoreHorizontal {...iconProps} />
-          <span>More</span>
-        </button>
-      </nav>
-
-      {moreOpen && (
-        <section
-          ref={moreSheetRef}
-          className="mobile-more-sheet"
-          id="mobile-more-sheet"
-          role="dialog"
+          className="mobile-nav-backdrop"
+          aria-label="Close navigation menu"
+          tabIndex={-1}
+          onClick={() => closeMobileMenu()}
+        />
+        <nav
+          ref={mobileMenuRef}
+          className="mobile-nav-panel"
+          id="mobile-nav-panel"
+          aria-label="Account and app menu"
           aria-modal="true"
-          aria-labelledby="mobile-more-title"
+          role="dialog"
         >
-          <header className="mobile-more-header">
-            <div className="mobile-more-heading">
-              <BrandLogo className="mobile-more-logo" />
-              <h2 id="mobile-more-title">More</h2>
-            </div>
-            <button ref={moreCloseRef} type="button" className="mobile-more-close" aria-label="Close More menu" onClick={() => closeMore()}>
-              <X {...iconProps} />
-            </button>
-          </header>
-          {session ? (
+          <Link
+            to="/profile"
+            className={`mobile-nav-user${profileActive ? " active" : ""}`}
+            aria-current={profileActive ? "page" : undefined}
+            onClick={() => closeMobileMenu()}
+          >
+            <AccountAvatar profile={profile} mobile />
+            <span className="mobile-nav-user-copy">
+              <strong>{profile?.full_name || username}<ContributorBadge level={profile?.contributor_level} size="sm" /></strong>
+              <small>{session?.user?.email || `@${username}`}</small>
+            </span>
+          </Link>
+          <div className="mobile-nav-divider" />
+          {showAdmin && (
             <>
-              <Link
-                to="/profile"
-                className={`mobile-more-user-card${profileActive ? " active" : ""}`}
-                aria-current={profileActive ? "page" : undefined}
-                onClick={() => closeMore()}
-              >
-                <AccountAvatar profile={profile} mobile />
-                <span><strong>{username}</strong><small>View profile</small></span>
-              </Link>
-              <nav className="mobile-more-links" aria-label="More destinations">
-                {/* Admin group: first item in the More sheet (admins only) */}
-                {showAdmin && (
-                  <section className="more-admin-group">
-                    <button
-                      type="button"
-                      className="more-sheet-link more-admin-toggle"
-                      aria-expanded={mobileAdminOpen}
-                      aria-controls="mobile-admin-links"
-                      onClick={toggleMobileAdmin}
-                    >
-                      <ShieldCheck {...iconProps} />
-                      <span>Admin</span>
-                      <ChevronDown {...iconProps} className={mobileAdminOpen ? "group-chevron open" : "group-chevron"} />
-                    </button>
-                    {mobileAdminOpen && (
-                      <div className="more-admin-links" id="mobile-admin-links">
-                        {adminLinks.map(({ to, label, Icon, end }) => (
-                          <MoreItem
-                            key={to}
-                            to={to}
-                            label={label}
-                            Icon={Icon}
-                            end={end}
-                            onClick={() => closeMore()}
-                            badge={to === "/admin/reports" ? reportBadge : undefined}
-                            badgeError={to === "/admin/reports" && Boolean(openReports.error)}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </section>
+              <section className="mobile-nav-admin-group">
+                <button
+                  type="button"
+                  className={`mobile-nav-link mobile-nav-admin-toggle${isAdminRoute ? " active" : ""}`}
+                  aria-expanded={mobileAdminOpen}
+                  aria-controls="mobile-admin-links"
+                  onClick={toggleMobileAdmin}
+                >
+                  <ShieldCheck {...iconProps} />
+                  <span className="mobile-nav-label">Admin</span>
+                  <ChevronDown {...iconProps} className={mobileAdminOpen ? "group-chevron open" : "group-chevron"} />
+                </button>
+                {mobileAdminOpen && (
+                  <div className="mobile-nav-admin-links" id="mobile-admin-links">
+                    {adminLinks.map(({ to, label, Icon, end }) => (
+                      <NavItem
+                        key={to}
+                        to={to}
+                        label={label}
+                        Icon={Icon}
+                        end={end}
+                        mobile
+                        onClick={() => closeMobileMenu()}
+                        badge={to === "/admin/reports" ? reportBadge : undefined}
+                        badgeError={to === "/admin/reports" && Boolean(openReports.error)}
+                      />
+                    ))}
+                  </div>
                 )}
-                {mobileMoreLinks.map(({ to, label, Icon, end }) => (
-                  <MoreItem key={to} to={to} label={label} Icon={Icon} end={end} onClick={() => closeMore()} />
-                ))}
-              </nav>
-              <button type="button" className="more-sheet-link more-sheet-logout" onClick={(event) => requestLogout(event, true)}>
-                <LogOut {...iconProps} /><span>Log out</span>
-              </button>
-            </>
-          ) : (
-            <>
-              <nav className="mobile-more-links" aria-label="More destinations">
-                {primaryLinks.filter((item) => !item.requiresSession && item.more).map(({ to, label, Icon, end }) => (
-                  <MoreItem key={to} to={to} label={label} Icon={Icon} end={end} onClick={() => closeMore()} />
-                ))}
-                {toolLinks.filter((item) => item.more).map(({ to, label, Icon, end }) => (
-                  <MoreItem key={to} to={to} label={label} Icon={Icon} end={end} onClick={() => closeMore()} />
-                ))}
-              </nav>
-              <div className="mobile-more-guest-actions">
-                <Link to="/login" className="btn btn-secondary" onClick={() => closeMore()}><LogIn {...iconProps} /> Log in</Link>
-                <Link to="/register" className="btn" onClick={() => closeMore()}><UserPlus {...iconProps} /> Register</Link>
-              </div>
+              </section>
+              <div className="mobile-nav-divider" />
             </>
           )}
-        </section>
-      )}
+          <div className="mobile-nav-links">
+            {navLinks.filter(({ section, requiresSession }) => section !== "primary" && (!requiresSession || session)).map(({ to, label, Icon, end }) => (
+              <NavItem
+                key={to}
+                to={to}
+                label={label}
+                Icon={Icon}
+                end={end}
+                mobile
+                onClick={() => closeMobileMenu()}
+              />
+            ))}
+          </div>
+          <div className="mobile-nav-divider" />
+          <button type="button" className="mobile-nav-link mobile-nav-logout" onClick={(event) => requestLogout(event, true)}>
+            <LogOut {...iconProps} />
+            <span className="mobile-nav-label">Log out</span>
+          </button>
+        </nav>
+      </div>
       <ConfirmDialog
         open={logoutDialogOpen}
         title="Are you sure you want to log out?"

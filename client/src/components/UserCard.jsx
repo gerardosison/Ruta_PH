@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
 import Avatar from "./Avatar";
+import ContributorBadge from "./ContributorBadge";
 
 export default function UserCard({
   user,
@@ -43,7 +44,7 @@ export default function UserCard({
           fallbackClassName="user-avatar user-avatar-fallback"
         />
         <span className="user-card-details">
-          <strong>{user.username}</strong>
+          <strong className="user-card-name">{user.username}<ContributorBadge level={user.contributor_level} size="sm" /></strong>
           {user.full_name && <span className="user-card-full-name">{user.full_name}</span>}
           {user.bio && <span className="user-card-bio">{user.bio}</span>}
           {user.followers != null && <small>{user.followers} followers</small>}
