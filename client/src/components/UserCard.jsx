@@ -23,7 +23,7 @@ export default function UserCard({
       await api(`/profiles/${encodeURIComponent(user.username)}/follow`, {
         method: following ? "DELETE" : "POST",
       });
-      onFollowChange(user.username, nextFollowing);
+      onFollowChange(user.username, nextFollowing, user);
     } catch (requestError) {
       setError(requestError.message);
     } finally {

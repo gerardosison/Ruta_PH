@@ -24,6 +24,7 @@ export default function RouteDetail() {
   const [version, setVersion] = useState(0);
   const [resolvedPath, setResolvedPath] = useState(null);
   const [lightboxPhoto, setLightboxPhoto] = useState(null);
+  const [sheetState, setSheetState] = useState("half");
   const [desktopMap, setDesktopMap] = useState(() =>
     window.matchMedia("(min-width: 900px)").matches
   );
@@ -145,7 +146,7 @@ export default function RouteDetail() {
           onPathResolved={onPathResolved}
         />
         {route.author?.username && (
-          <p className="route-author">Posted by <Link to={`/u/${route.author.username}`}>{route.author.username}</Link></p>
+          <p className="route-author">Posted by <Link to={profile ? `/u/${encodeURIComponent(route.author.username)}` : `/login?redirect=${encodeURIComponent(`/u/${route.author.username}`)}`}>{route.author.username}</Link></p>
         )}
         {route.notes && <p className="route-notes">{route.notes}</p>}
 
@@ -205,7 +206,7 @@ export default function RouteDetail() {
 
   return (
     <>
-      <MapShell panelLabel="Route details, photos and feedback" panel={panel} map={map} />
+      <MapShell panelLabel="Route details, photos and feedback" panel={panel} map={map} sheetState={sheetState} onSheetStateChange={setSheetState} />
       {lightboxPhoto && (
         <div
           className="photo-lightbox"

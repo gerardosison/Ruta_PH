@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",
-    "seed": "node scripts/seed-routes.js"
+    "seed": "node scripts/seed-routes.js",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=20"

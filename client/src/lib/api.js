@@ -1,8 +1,7 @@
-import { supabase } from "./supabase";
-
 const API = import.meta.env.VITE_API_URL;
 
 export async function api(path, options = {}) {
+  const { supabase } = await import("./supabase");
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
 
@@ -22,6 +21,7 @@ export async function api(path, options = {}) {
 }
 
 export async function apiUpload(path, formData) {
+  const { supabase } = await import("./supabase");
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   const res = await fetch(`${API}${path}`, {

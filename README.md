@@ -9,9 +9,9 @@ uses Supabase Auth; all application data is accessed through the server.
 - A Supabase project with the Ruta PH database schema
 - Google Maps Platform and Gemini API credentials
 
-The repository does not currently include table-creation migrations. For a new
-Supabase project, provision the schema used by this application before running
-the server. The required tables are `profiles`, `transport_types`, `routes`,
+The repository does not currently include the original table-creation schema.
+For a new Supabase project, provision the schema used by this application before
+running the server. The required tables are `profiles`, `transport_types`, `routes`,
 `route_steps`, `route_photos`, `ratings`, `comments`, `verifications`,
 `saved_routes`, `follows`, `reports`, `ai_request_logs`, and `ai_cache`.
 
@@ -79,6 +79,34 @@ WHERE schemaname = 'public'
 ```
 
 This query should return no rows for the current service-role-only data access.
+
+### Account, notification, and feedback additions
+
+After the existing application tables are present, run
+`server/migrations/001_account_notifications_and_feedback.sql` in the Supabase
+SQL Editor. It creates the RLS-protected notifications and account feedback
+tables, plus idempotent database triggers for new comments and new ratings.
+Rating edits do not produce new notifications; a user's first rating of a
+route produces at most one notification, and comments are deduplicated by
+comment ID.
+
+Run `server/migrations/002_profile_avatars_bucket.sql` in the Supabase SQL
+Editor. It creates or configures a public-read `profile-avatars` bucket with a
+5 MB limit and JPG, PNG, and WEBP type restrictions.
+Keep uploads and deletes on the Express server; the client never receives the
+service-role key. Existing route photos continue using the separate
+`route-photos` bucket.
+
+In Supabase Auth, enable email confirmation and configure the project's Site URL
+and Redirect URLs for the client origins you use (including local development
+when needed). The login page can request a signup confirmation resend, and the
+server independently blocks unconfirmed sessions from protected API routes.
+Email changes remain pending until Supabase's confirmation flow completes.
+
+Account deletion is intentionally not implemented. The repository does not
+contain the core schema or enough foreign-key/retention policy information to
+choose safely how authored routes, feedback, reports, follows, notifications,
+and stored images should be handled.
 
 ## Environment variables
 

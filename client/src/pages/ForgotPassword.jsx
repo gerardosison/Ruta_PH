@@ -18,7 +18,7 @@ export default function ForgotPassword() {
       redirectTo: `${window.location.origin}/reset-password`,
     });
     setBusy(false);
-    if (error) return setError(error.message);
+    if (error) return setError("Could not send a reset link right now. Check the email address and try again.");
     setMessage("If that email has an account, a reset link is on its way.");
   }
 

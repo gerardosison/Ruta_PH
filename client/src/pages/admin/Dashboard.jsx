@@ -69,20 +69,20 @@ export default function AdminDashboard() {
 
       <section className="card admin-panel">
         <h2>AI requests, last 7 days</h2>
-        {days.map((day) => (
-          <div className="admin-bar-row" key={day.date}>
-            <span>{day.date}</span>
-            <div className="admin-bar-track" role="img" aria-label={`${day.count} requests`}>
-              <div
-                className="admin-bar"
-                style={{
-                  width: `${(day.count / maxDailyCount) * 100}%`,
-                }}
-              />
+        {days.length === 0 ? <EmptyState>No AI requests in the last 7 days.</EmptyState> : days.map((day) => (
+            <div className="admin-bar-row" key={day.date}>
+              <span>{day.date}</span>
+              <div className="admin-bar-track" role="img" aria-label={`${day.count} requests`}>
+                <div
+                  className="admin-bar"
+                  style={{
+                    width: `${(day.count / maxDailyCount) * 100}%`,
+                  }}
+                />
+              </div>
+              <strong>{day.count}</strong>
             </div>
-            <strong>{day.count}</strong>
-          </div>
-        ))}
+          ))}
       </section>
 
       <section className="card admin-panel">

@@ -176,15 +176,21 @@ export default function Feedback({ route, onChange }) {
         {comments.map((comment) => (
           <article className="comment" key={comment.id}>
             <div className="comment-header">
-              {comment.author?.avatar_url ? (
-                <img className="comment-avatar" src={comment.author.avatar_url} alt="" />
-              ) : (
-                <span className="comment-avatar comment-avatar-fallback" aria-hidden="true">
-                  {(comment.author?.username || "?").slice(0, 1).toUpperCase()}
-                </span>
-              )}
+              {comment.author?.username && <Link
+                className="comment-avatar-link"
+                to={profile ? `/u/${encodeURIComponent(comment.author.username)}` : `/login?redirect=${encodeURIComponent(`/u/${comment.author.username}`)}`}
+                aria-label={`View ${comment.author.username}'s profile`}
+              >
+                {comment.author.avatar_url ? (
+                  <img className="comment-avatar" src={comment.author.avatar_url} alt={`${comment.author.username}'s avatar`} />
+                ) : (
+                  <span className="comment-avatar comment-avatar-fallback" aria-hidden="true">
+                    {comment.author.username.slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+              </Link>}
               <div className="comment-author-line">
-                <strong>{comment.author?.username ? <Link to={`/u/${comment.author.username}`}>{comment.author.username}</Link> : "Unknown"}</strong>
+                <strong>{comment.author?.username ? <Link to={profile ? `/u/${encodeURIComponent(comment.author.username)}` : `/login?redirect=${encodeURIComponent(`/u/${comment.author.username}`)}`}>{comment.author.username}</Link> : "Unknown"}</strong>
                 <small>{new Date(comment.created_at).toLocaleDateString()}</small>
               </div>
             </div>

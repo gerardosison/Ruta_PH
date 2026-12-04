@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
 import { X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
@@ -17,7 +17,7 @@ const CLOSED_CONNECTIONS = {
 
 export default function UserProfile() {
   const { username } = useParams();
-  const { profile: me } = useAuth();
+  const { profile: me, loading: authLoading } = useAuth();
   const myId = me?.id;
   const [version, setVersion] = useState(0);
   const [data, setData] = useState(null);
@@ -28,6 +28,7 @@ export default function UserProfile() {
   const [connectionList, setConnectionList] = useState(CLOSED_CONNECTIONS);
 
   useEffect(() => {
+    if (authLoading || !me) return undefined;
     let cancelled = false;
     const encodedUsername = encodeURIComponent(username);
     Promise.all([
@@ -46,7 +47,7 @@ export default function UserProfile() {
       })
       .catch((requestError) => { if (!cancelled) setError(requestError.message); });
     return () => { cancelled = true; };
-  }, [username, myId, version]);
+  }, [username, myId, version, authLoading, me]);
 
   useEffect(() => {
     if (!connectionList.type) return undefined;
@@ -97,6 +98,11 @@ export default function UserProfile() {
     });
   }
 
+  if (authLoading) return <div className="page"><LoadingState>Loading account...</LoadingState></div>;
+  if (!me) {
+    const target = `/u/${encodeURIComponent(username)}`;
+    return <Navigate to={`/login?redirect=${encodeURIComponent(target)}`} replace />;
+  }
   if (error && !data) return <div className="page"><p className="error" role="alert">{error}</p></div>;
   if (!data) return <div className="page"><LoadingState>Loading commuter profile...</LoadingState></div>;
 

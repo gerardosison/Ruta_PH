@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowLeft,
@@ -66,6 +66,7 @@ export default function Search() {
   const [desktopMap, setDesktopMap] = useState(() =>
     window.matchMedia("(min-width: 900px)").matches
   );
+  const [sheetState, setSheetState] = useState("peek");
 
   const activeTab = session && tab === "following" ? "following" : "home";
 
@@ -89,6 +90,7 @@ export default function Search() {
   }, [activeTab, profile?.id]);
 
   async function searchRoutes() {
+    setSheetState("half");
     setError("");
     setGuestPrompt(false);
     setResult(null);
@@ -105,6 +107,7 @@ export default function Search() {
   function submit(event) {
     event.preventDefault();
     if (!session) {
+      setSheetState("half");
       setGuestPrompt(true);
       setError("");
       return;
@@ -148,14 +151,14 @@ export default function Search() {
   const onPathResolved = useCallback((path) => setResolvedPath(path), []);
   const feedLoading = feed.tab !== activeTab;
   const feedEmpty = feed.data && SECTIONS.every(([key]) => feed.data[key].length === 0);
-  const mapNode = (
+  const mapNode = useMemo(() => (
     <MapView
       origin={route?.origin_name || ""}
       destination={route?.destination_name || ""}
       polyline={mapPolyline || undefined}
       padding={desktopMap ? DESKTOP_PADDING : COMPACT_PADDING}
     />
-  );
+  ), [route?.origin_name, route?.destination_name, mapPolyline, desktopMap]);
 
   const panel = (
     <div className="map-panel-content">
@@ -198,6 +201,7 @@ export default function Search() {
                     autoComplete="street-address"
                     value={origin}
                     onChange={(event) => setOrigin(event.target.value)}
+                    onFocus={() => sheetState === "peek" && setSheetState("half")}
                     required
                   />
                 </label>
@@ -209,6 +213,7 @@ export default function Search() {
                     placeholder="To (e.g. SM Mall of Asia)"
                     value={destination}
                     onChange={(event) => setDestination(event.target.value)}
+                    onFocus={() => sheetState === "peek" && setSheetState("half")}
                     required
                   />
                 </label>
@@ -294,5 +299,5 @@ export default function Search() {
     </div>
   );
 
-  return <MapShell panel={panel} map={mapNode} />;
+  return <MapShell panel={panel} map={mapNode} sheetState={sheetState} onSheetStateChange={setSheetState} />;
 }

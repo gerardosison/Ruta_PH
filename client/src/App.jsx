@@ -4,20 +4,22 @@ import Navbar from "./components/Navbar";
 import ProtectedRoute from "./components/ProtectedRoute";
 import AdminRoute from "./components/AdminRoute";
 import { LoadingState } from "./components/StatusMessage";
-import NotFound from "./pages/NotFound";
-import Register from "./pages/Register";
-import Login from "./pages/Login";
-import ForgotPassword from "./pages/ForgotPassword";
-import ResetPassword from "./pages/ResetPassword";
-import Profile from "./pages/Profile";
 import Search from "./pages/Search";
-import RouteList from "./pages/RouteList";
-import RouteDetail from "./pages/RouteDetail";
-import RouteForm from "./pages/RouteForm";
-import Saved from "./pages/Saved";
-import UserProfile from "./pages/UserProfile";
-import People from "./pages/People";
 import { useAuth } from "./context/AuthContext";
+
+const NotFound = lazy(() => import("./pages/NotFound"));
+const Register = lazy(() => import("./pages/Register"));
+const Login = lazy(() => import("./pages/Login"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
+const ResetPassword = lazy(() => import("./pages/ResetPassword"));
+const Profile = lazy(() => import("./pages/Profile"));
+const RouteList = lazy(() => import("./pages/RouteList"));
+const RouteDetail = lazy(() => import("./pages/RouteDetail"));
+const RouteForm = lazy(() => import("./pages/RouteForm"));
+const Saved = lazy(() => import("./pages/Saved"));
+const UserProfile = lazy(() => import("./pages/UserProfile"));
+const People = lazy(() => import("./pages/People"));
+const Settings = lazy(() => import("./pages/Settings"));
 
 const AdminLayout = lazy(() => import("./pages/admin/AdminLayout"));
 const AdminDashboard = lazy(() => import("./pages/admin/Dashboard"));
@@ -30,12 +32,13 @@ const AdminTransportTypes = lazy(
 const AdminAiUsage = lazy(() => import("./pages/admin/AiUsage"));
 
 const titles = {
-  "/": "Home",
+  "/": "Map",
   "/register": "Create account",
   "/login": "Log in",
   "/forgot-password": "Reset password",
   "/reset-password": "Choose a new password",
   "/profile": "My profile",
+  "/settings": "Settings",
   "/search": "Find a route",
   "/routes": "Routes",
   "/routes/new": "Post a route",
@@ -50,11 +53,13 @@ const titles = {
 };
 
 function PageTitle() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
 
   useEffect(() => {
     let title = titles[pathname];
-    if (!title && /^\/routes\/[^/]+\/edit$/.test(pathname)) {
+    if (pathname === "/routes/new" && new URLSearchParams(search).has("from")) {
+      title = "Correct this route";
+    } else if (!title && /^\/routes\/[^/]+\/edit$/.test(pathname)) {
       title = "Edit route";
     } else if (!title && /^\/routes\/[^/]+$/.test(pathname)) {
       title = "Route details";
@@ -63,8 +68,8 @@ function PageTitle() {
     } else if (!title) {
       title = "Page not found";
     }
-    document.title = `${title} | Ruta PH`;
-  }, [pathname]);
+    document.title = `${title} \u00b7 Ruta PH`;
+  }, [pathname, search]);
 
   return null;
 }
@@ -77,10 +82,10 @@ function HomeEntry() {
 
 export default function App() {
   return (
-    <>
-      <Navbar />
+    <Navbar>
       <PageTitle />
       <main className="app-main">
+        <Suspense fallback={<LoadingState>Loading page...</LoadingState>}>
         <Routes>
           <Route path="/" element={<HomeEntry />} />
           <Route path="/register" element={<Register />} />
@@ -88,6 +93,7 @@ export default function App() {
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+          <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
           <Route path="/search" element={<Search />} />
           <Route path="/saved" element={<ProtectedRoute><Saved /></ProtectedRoute>} />
           <Route path="/routes" element={<RouteList />} />
@@ -115,7 +121,8 @@ export default function App() {
           </Route>
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </Suspense>
       </main>
-    </>
+    </Navbar>
   );
 }

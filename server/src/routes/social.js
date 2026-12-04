@@ -67,7 +67,7 @@ async function profilesForIds(ids) {
 }
 
 // ---------- People discovery ----------
-router.get("/users", async (req, res) => {
+router.get("/users", requireAuth, async (req, res) => {
   const term = String(req.query.q || "")
     .replace(/[%(),]/g, "")
     .trim();
@@ -193,6 +193,25 @@ router.get("/me/following", requireAuth, async (req, res) => {
   res.json((profiles || []).map((profile) => profile.username));
 });
 
+router.get("/me/following-profiles", requireAuth, async (req, res) => {
+  const { data: follows, error: followsError } = await supabase
+    .from("follows")
+    .select("following_id")
+    .eq("follower_id", req.user.id);
+  if (followsError) return res.status(500).json({ error: "Could not load followed commuters" });
+
+  const ids = (follows || []).map((follow) => follow.following_id);
+  if (!ids.length) return res.json([]);
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("id, username, full_name, avatar_url, bio")
+    .in("id", ids);
+  if (error) return res.status(500).json({ error: "Could not load followed commuters" });
+
+  const profilesById = new Map((data || []).map((profile) => [profile.id, profile]));
+  return res.json(ids.map((id) => profilesById.get(id)).filter(Boolean));
+});
+
 // ---------- Saved routes ----------
 router.get("/routes/:id/save-status", requireAuth, async (req, res) => {
   const { data } = await supabase
@@ -257,7 +276,7 @@ router.delete("/profiles/:username/follow", requireAuth, async (req, res) => {
   res.json({ following: false });
 });
 
-router.get("/profiles/:username/followers", async (req, res) => {
+router.get("/profiles/:username/followers", requireAuth, async (req, res) => {
   const target = await profileByUsername(req.params.username);
   if (!target) return res.status(404).json({ error: "User not found" });
   const { data: follows, error: followsError } = await supabase
@@ -282,7 +301,7 @@ router.get("/profiles/:username/followers", async (req, res) => {
   );
 });
 
-router.get("/profiles/:username/following", async (req, res) => {
+router.get("/profiles/:username/following", requireAuth, async (req, res) => {
   const target = await profileByUsername(req.params.username);
   if (!target) return res.status(404).json({ error: "User not found" });
   const { data: follows, error: followsError } = await supabase
@@ -310,7 +329,7 @@ router.get("/profiles/:username/following", async (req, res) => {
 });
 
 // Public: routes posted by one user
-router.get("/profiles/:username/routes", async (req, res) => {
+router.get("/profiles/:username/routes", requireAuth, async (req, res) => {
   const target = await profileByUsername(req.params.username);
   if (!target) return res.status(404).json({ error: "User not found" });
   const { data, error } = await supabase

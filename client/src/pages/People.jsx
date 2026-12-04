@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Search as SearchIcon, UsersRound } from "lucide-react";
+import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
 import PageHeader from "../components/PageHeader";
@@ -16,11 +17,12 @@ export default function People() {
   const [searchRequest, setSearchRequest] = useState({ query: "", id: 0 });
   const [searchResult, setSearchResult] = useState({ id: 0, users: null, error: "" });
   const [following, setFollowing] = useState({ userId: null, usernames: [] });
+  const [followingList, setFollowingList] = useState({ userId: null, users: null, error: "" });
   const [followingError, setFollowingError] = useState("");
   const [suggestions, setSuggestions] = useState({ userId: null, users: null, error: "" });
 
   useEffect(() => {
-    if (searchRequest.query.length < 2) return undefined;
+    if (!userId || searchRequest.query.length < 2) return undefined;
     let cancelled = false;
     api(`/users?q=${encodeURIComponent(searchRequest.query)}`)
       .then((users) => {
@@ -30,20 +32,24 @@ export default function People() {
         if (!cancelled) setSearchResult({ id: searchRequest.id, users: null, error: requestError.message });
       });
     return () => { cancelled = true; };
-  }, [searchRequest]);
+  }, [searchRequest, userId]);
 
   useEffect(() => {
     if (!userId) return undefined;
     let cancelled = false;
-    api("/me/following")
-      .then((usernames) => {
+    api("/me/following-profiles")
+      .then((users) => {
         if (!cancelled) {
-          setFollowing({ userId, usernames });
+          setFollowing({ userId, usernames: users.map((user) => user.username) });
+          setFollowingList({ userId, users, error: "" });
           setFollowingError("");
         }
       })
       .catch((requestError) => {
-        if (!cancelled) setFollowingError(requestError.message);
+        if (!cancelled) {
+          setFollowingError(requestError.message);
+          setFollowingList({ userId, users: null, error: requestError.message });
+        }
       });
 
     api("/users/suggested")
@@ -69,13 +75,19 @@ export default function People() {
     setSearchRequest((current) => ({ query: trimmedQuery, id: current.id + 1 }));
   }
 
-  function updateFollowing(username, isFollowing) {
+  function updateFollowing(username, isFollowing, changedUser) {
     setFollowing((current) => {
       if (current.userId !== userId) return current;
       const usernames = new Set(current.usernames);
       if (isFollowing) usernames.add(username);
       else usernames.delete(username);
       return { userId, usernames: [...usernames] };
+    });
+    setFollowingList((current) => {
+      if (current.userId !== userId || !current.users) return current;
+      const users = current.users.filter((user) => user.username !== username);
+      if (isFollowing && changedUser) users.unshift(changedUser);
+      return { ...current, users };
     });
     if (isFollowing) {
       setSuggestions((current) => current.userId === userId
@@ -87,6 +99,21 @@ export default function People() {
   return (
     <div className="page people-page">
       <PageHeader title="People" subtitle="Find commuters and learn from their local knowledge." />
+      {!userId ? (
+        <section className="card people-sign-in-prompt">
+          <h2>Sign in to discover commuters</h2>
+          <p>Profiles and connections are available to confirmed Ruta PH members.</p>
+          <div><Link className="btn" to="/login?redirect=%2Fpeople">Log in</Link><Link className="btn-secondary" to="/register?redirect=%2Fpeople">Create account</Link></div>
+        </section>
+      ) : (
+        <>
+      <section className="following-section">
+        <h2>Following</h2>
+        {followingList.userId !== userId && <div className="user-card-list"><PeopleCardSkeleton /><PeopleCardSkeleton /></div>}
+        {followingList.userId === userId && followingList.error && <p className="error" role="alert">{followingList.error}</p>}
+        {followingList.userId === userId && !followingList.error && followingList.users?.length === 0 && <div className="list-empty-state"><UsersRound size={24} strokeWidth={1.75} aria-hidden="true" /><h3>You're not following anyone yet</h3><p>Search for commuters below or explore suggestions.</p></div>}
+        {followingList.userId === userId && followingList.users?.length > 0 && <div className="user-card-list">{followingList.users.map((user) => <UserCard key={user.username} user={user} following followingReady onFollowChange={updateFollowing} />)}</div>}
+      </section>
       <form className="people-search people-search-large" onSubmit={submitSearch} role="search">
         <SearchIcon size={20} strokeWidth={1.75} aria-hidden="true" />
         <input
@@ -134,6 +161,8 @@ export default function People() {
             </div>
           )}
         </section>
+      )}
+        </>
       )}
     </div>
   );

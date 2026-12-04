@@ -11,6 +11,8 @@ import { supabase } from "./supabaseClient.js";
 import communityRoutes from "./routes/community.js";
 import socialRoutes from "./routes/social.js";
 import adminRoutes from "./routes/admin.js";
+import notificationRoutes from "./routes/notifications.js";
+import settingsRoutes from "./routes/settings.js";
 
 const app = express();
 const oneMinute = 60 * 1000;
@@ -83,6 +85,8 @@ app.use("/api/search", searchRoutes);
 app.use("/api/routes", routeRoutes);
 app.use("/api/routes", communityRoutes);
 app.use("/api", socialRoutes);
+app.use("/api/notifications", notificationRoutes);
+app.use("/api/settings", settingsRoutes);
 app.use("/api/admin", adminRoutes);
 
 app.get("/api/transport-types", async (req, res) => {

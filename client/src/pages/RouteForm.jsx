@@ -27,6 +27,8 @@ export default function RouteForm() {
   const sourceId = id || fromId;
   const nav = useNavigate();
   const [types, setTypes] = useState([]);
+  const [typesLoading, setTypesLoading] = useState(true);
+  const [typesError, setTypesError] = useState("");
   const [form, setForm] = useState({ title: "", origin_name: "", destination_name: "", notes: "" });
   const [steps, setSteps] = useState([{ ...blankStep }]);
   const [loading, setLoading] = useState(Boolean(sourceId));
@@ -34,7 +36,10 @@ export default function RouteForm() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api("/transport-types").then(setTypes).catch(() => {});
+    api("/transport-types")
+      .then(setTypes)
+      .catch((requestError) => setTypesError(requestError.message))
+      .finally(() => setTypesLoading(false));
     if (!sourceId) return;
     api(`/routes/${sourceId}`)
       .then((r) => {
@@ -105,6 +110,8 @@ export default function RouteForm() {
         </section>
         <section className="card route-form-section" aria-labelledby="route-steps-heading">
           <div className="route-section-heading"><div><h2 id="route-steps-heading">Steps</h2><p>Add each vehicle or walking segment in order.</p></div></div>
+          {typesLoading && <p className="muted" role="status">Loading vehicle types...</p>}
+          {typesError && <p className="error" role="alert">Vehicle types could not be loaded: {typesError}</p>}
           <div className="route-step-list">
             {steps.map((step, index) => {
               const selectedType = types.find((type) => String(type.id) === String(step.transport_type_id));

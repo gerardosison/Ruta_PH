@@ -17,7 +17,7 @@ export default function ResetPassword() {
     setBusy(true);
     const { error } = await supabase.auth.updateUser({ password });
     setBusy(false);
-    if (error) return setError(error.message);
+    if (error) return setError("Could not update your password. Request a new reset link and try again.");
     nav("/");
   }
 

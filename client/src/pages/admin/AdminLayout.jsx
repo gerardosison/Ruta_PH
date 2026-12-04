@@ -24,13 +24,13 @@ export default function AdminLayout() {
         </nav>
       </aside>
       <div className="admin-content">
-        <div className="admin-mobile-navigation" aria-label="Admin sections">
+        <nav className="admin-mobile-navigation" aria-label="Admin sections">
           {links.map(({ to, label, Icon, end }) => (
             <NavLink key={to} to={to} end={end} className={({ isActive }) => `admin-mobile-link${isActive ? " on" : ""}`}>
               <Icon size={16} strokeWidth={1.75} aria-hidden="true" />{label}
             </NavLink>
           ))}
-        </div>
+        </nav>
         <Outlet />
       </div>
     </div>
