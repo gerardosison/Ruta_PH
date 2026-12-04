@@ -1,205 +1,237 @@
-/* global google */
 import { useEffect, useRef, useState } from "react";
-import { MapPin } from "lucide-react";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+import { decodePolyline } from "../lib/polyline";
 
-let mapsPromise;
 const DEFAULT_PADDING = { top: 24, right: 24, bottom: 24, left: 24 };
+const DEFAULT_CENTER = [14.5995, 120.9842];
+const DEFAULT_ZOOM = 11;
+const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
-function loadGoogleMaps() {
-  if (window.google?.maps?.importLibrary) return Promise.resolve();
-  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_BROWSER_KEY;
-  if (!apiKey) {
-    return Promise.reject(new Error("Google Maps is not configured. Add VITE_GOOGLE_MAPS_BROWSER_KEY to client/.env and restart the client."));
-  }
-  if (!mapsPromise) {
-    mapsPromise = new Promise((resolve, reject) => {
-      let settled = false;
-      const finish = (error) => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(timeoutId);
-        if (error) {
-          mapsPromise = null;
-          reject(error);
-        } else {
-          resolve();
-        }
-      };
-      const timeoutId = window.setTimeout(() => {
-        finish(new Error("Google Maps did not respond. Check the browser key, billing, enabled Maps JavaScript API, and localhost referrer restrictions."));
-      }, 15000);
+function validPoint(point) {
+  if (point?.lat == null || point?.lng == null) return null;
+  const lat = Number(point.lat);
+  const lng = Number(point.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return { lat, lng };
+}
 
-      window.__rutaMapsReady = () => finish(); // Google calls this when the API is ready
-      window.gm_authFailure = () => {
-        const message = "Google rejected the Maps browser key. Check its API restrictions, billing, and allowed localhost referrers.";
-        finish(new Error(message));
-        window.dispatchEvent(new CustomEvent("ruta-google-maps-auth-error", { detail: message }));
-      };
-      const s = document.createElement("script");
-      s.src =
-        `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}` +
-        `&v=weekly&loading=async&callback=__rutaMapsReady`;
-      s.async = true;
-      s.onerror = () => {
-        finish(new Error("Could not reach Google Maps. Check your internet connection and browser network restrictions."));
-      };
-      document.head.appendChild(s);
-    });
-  }
-  return mapsPromise;
+function markerIcon(letter) {
+  return L.divIcon({
+    className: "leaflet-div-icon map-pin-marker",
+    html: `<span class="map-pin map-pin-${letter.toLowerCase()}">${letter}</span>`,
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
+  });
 }
 
 export default function MapView({
-  origin,
-  destination,
-  polyline,
+  originPoint = null,
+  destinationPoint = null,
+  polyline = null,
   padding = DEFAULT_PADDING,
+  className = "",
+  editablePoints = null,
+  onPointChange,
+  pickMode = null,
+  onMapClick,
+  currentLocation = null,
+  focusPoint = null,
+  markerPoint = null,
 }) {
-  const ref = useRef(null);
-  const mapInstanceRef = useRef(null);
-  const boundsRef = useRef(null);
-  const paddingRef = useRef(padding);
-  const [error, setError] = useState("");
+  const containerRef = useRef(null);
+  const mapRef = useRef(null);
+  const layerGroupRef = useRef(null);
+  const [tileError, setTileError] = useState(false);
+
+  const originLat = originPoint?.lat;
+  const originLng = originPoint?.lng;
+  const destinationLat = destinationPoint?.lat;
+  const destinationLng = destinationPoint?.lng;
+  const currentLat = currentLocation?.lat;
+  const currentLng = currentLocation?.lng;
+  const currentAccuracy = currentLocation?.accuracy;
+  const markerLat = markerPoint?.lat;
+  const markerLng = markerPoint?.lng;
+  const { top, right, bottom, left } = padding;
+  const editableOrigin = Boolean(editablePoints?.origin && onPointChange);
+  const editableDestination = Boolean(editablePoints?.destination && onPointChange);
 
   useEffect(() => {
-    paddingRef.current = padding;
-    if (mapInstanceRef.current && boundsRef.current && !boundsRef.current.isEmpty()) {
-      mapInstanceRef.current.fitBounds(boundsRef.current, padding);
-    }
-  }, [padding]);
+    const container = containerRef.current;
+    if (!container) return undefined;
 
-  useEffect(() => {
-    let cancelled = false;
-    const markerOverlays = [];
-    const handleAuthFailure = (event) => {
-      if (!cancelled) setError(event.detail);
-    };
-    window.addEventListener("ruta-google-maps-auth-error", handleAuthFailure);
+    const map = L.map(container, { zoomControl: false }).setView(DEFAULT_CENTER, DEFAULT_ZOOM);
+    mapRef.current = map;
+    layerGroupRef.current = L.layerGroup().addTo(map);
+    L.control.zoom({ position: "bottomright" }).addTo(map);
 
-    async function init() {
-      try {
-        await loadGoogleMaps();
-        const { Map: GMap, Polyline } = await google.maps.importLibrary("maps");
-        const { LatLngBounds, ColorScheme } = await google.maps.importLibrary("core");
-        const { Geocoder } = await google.maps.importLibrary("geocoding");
-        const { encoding } = await google.maps.importLibrary("geometry");
-        if (cancelled || !ref.current) return;
-        const darkMode = document.documentElement.dataset.theme === "dark";
-        const brandColor = getComputedStyle(document.documentElement)
-          .getPropertyValue("--brand")
-          .trim();
-        const casingColor = getComputedStyle(document.documentElement)
-          .getPropertyValue("--map-route-casing")
-          .trim();
+    const tileLayer = L.tileLayer(TILE_URL, {
+      maxZoom: 19,
+      attribution: 'Map data &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    }).addTo(map);
+    const handleTileError = () => setTileError(true);
+    const handleTileLoad = () => setTileError(false);
+    tileLayer.on("tileerror", handleTileError);
+    tileLayer.on("tileload", handleTileLoad);
 
-        const map = new GMap(ref.current, {
-          center: { lat: 14.5995, lng: 120.9842 }, // Manila
-          zoom: 11,
-          colorScheme: darkMode ? ColorScheme.DARK : ColorScheme.LIGHT,
-          disableDefaultUI: true,
-          zoomControl: true,
-          zoomControlOptions: {
-            position: google.maps.ControlPosition.RIGHT_BOTTOM,
-          },
-          gestureHandling: "greedy",
-          mapTypeControl: false,
-          streetViewControl: false,
-          fullscreenControl: false,
-        });
-        mapInstanceRef.current = map;
-        const bounds = new LatLngBounds();
+    const resizeObserver = new ResizeObserver(() => map.invalidateSize());
+    resizeObserver.observe(container);
 
-        // Draw the Google Maps route line when we have one
-        if (polyline) {
-          const path = encoding.decodePath(polyline);
-          new Polyline({
-            path,
-            map,
-            strokeColor: casingColor,
-            strokeWeight: 9,
-            clickable: false,
-            zIndex: 1,
-          });
-          new Polyline({
-            path,
-            map,
-            strokeColor: brandColor,
-            strokeWeight: 6,
-            clickable: false,
-            zIndex: 2,
-          });
-          path.forEach((p) => bounds.extend(p));
-        }
-
-        // Pin the origin and destination
-        const geocoder = new Geocoder();
-        for (const [label, place] of [["A", origin], ["B", destination]]) {
-          if (!place) continue;
-          try {
-            const { results } = await geocoder.geocode({ address: `${place}, Philippines` });
-            if (cancelled) return;
-            const loc = results[0]?.geometry.location;
-            if (!loc) continue;
-            const pin = document.createElement("div");
-            pin.className = "map-marker";
-            pin.textContent = label;
-            pin.setAttribute("aria-label", `${label}: ${place}`);
-            const overlay = new google.maps.OverlayView();
-            overlay.onAdd = function onAdd() {
-              const panes = this.getPanes();
-              panes?.overlayMouseTarget.appendChild(pin);
-            };
-            overlay.draw = function draw() {
-              const pixel = this.getProjection()?.fromLatLngToDivPixel(loc);
-              if (!pixel) return;
-              pin.style.position = "absolute";
-              pin.style.left = `${pixel.x}px`;
-              pin.style.top = `${pixel.y}px`;
-            };
-            overlay.onRemove = () => pin.remove();
-            overlay.setMap(map);
-            markerOverlays.push(overlay);
-            bounds.extend(loc);
-          } catch {
-            /* skip a pin if the place can't be found */
-          }
-        }
-
-        boundsRef.current = bounds;
-        if (!bounds.isEmpty()) map.fitBounds(bounds, paddingRef.current);
-      } catch (err) {
-        if (!cancelled) setError(err.message);
-      }
-    }
-
-    init();
     return () => {
-      cancelled = true;
-      window.removeEventListener("ruta-google-maps-auth-error", handleAuthFailure);
-      markerOverlays.forEach((overlay) => overlay.setMap(null));
-      mapInstanceRef.current = null;
-      boundsRef.current = null;
+      resizeObserver.disconnect();
+      tileLayer.off("tileerror", handleTileError);
+      tileLayer.off("tileload", handleTileLoad);
+      map.remove();
+      mapRef.current = null;
+      layerGroupRef.current = null;
     };
-  }, [origin, destination, polyline]);
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const layerGroup = layerGroupRef.current;
+    if (!map || !layerGroup) return;
+
+    layerGroup.clearLayers();
+    const bounds = L.latLngBounds([]);
+    const routePoints = decodePolyline(polyline);
+
+    if (routePoints.length > 1) {
+      const rootStyles = getComputedStyle(document.documentElement);
+      const casing = rootStyles.getPropertyValue("--map-route-casing").trim();
+      const brand = rootStyles.getPropertyValue("--brand").trim();
+      const lineOptions = {
+        lineCap: "round",
+        lineJoin: "round",
+        dashArray: "1 12",
+        interactive: false,
+      };
+      layerGroup.addLayer(L.polyline(routePoints, {
+        ...lineOptions,
+        color: casing,
+        weight: 9,
+      }));
+      layerGroup.addLayer(L.polyline(routePoints, {
+        ...lineOptions,
+        color: brand,
+        weight: 6,
+      }));
+      routePoints.forEach((point) => bounds.extend(point));
+    }
+
+    const places = [
+      ["origin", "A", validPoint({ lat: originLat, lng: originLng }), editableOrigin],
+      ["destination", "B", validPoint({ lat: destinationLat, lng: destinationLng }), editableDestination],
+    ];
+    places.forEach(([which, letter, point, editable]) => {
+      if (!point) return;
+      const location = [point.lat, point.lng];
+      const marker = L.marker(location, {
+        icon: markerIcon(letter),
+        draggable: editable,
+      });
+      if (editable) {
+        marker.on("dragend", () => {
+          const moved = marker.getLatLng();
+          onPointChange(which, { lat: moved.lat, lng: moved.lng });
+        });
+      }
+      layerGroup.addLayer(marker);
+      bounds.extend(location);
+    });
+
+    const singleMarker = validPoint({ lat: markerLat, lng: markerLng });
+    if (singleMarker) {
+      const location = [singleMarker.lat, singleMarker.lng];
+      layerGroup.addLayer(L.marker(location, { icon: markerIcon("P") }));
+      bounds.extend(location);
+    }
+
+    const userLocation = validPoint({ lat: currentLat, lng: currentLng });
+    if (userLocation) {
+      const rootStyles = getComputedStyle(document.documentElement);
+      const locationColor = rootStyles.getPropertyValue("--location-blue").trim();
+      const locationArea = rootStyles.getPropertyValue("--location-area").trim();
+      const radius = Number.isFinite(Number(currentAccuracy))
+        ? Math.max(1, Math.min(500, Number(currentAccuracy)))
+        : 500;
+      const location = [userLocation.lat, userLocation.lng];
+      layerGroup.addLayer(L.circle(location, {
+        radius,
+        color: locationColor,
+        fillColor: locationArea,
+        fillOpacity: 1,
+        opacity: 0.65,
+        weight: 1,
+        interactive: false,
+      }));
+      layerGroup.addLayer(L.circleMarker(location, {
+        radius: 6,
+        color: rootStyles.getPropertyValue("--map-pin-surface").trim(),
+        fillColor: locationColor,
+        fillOpacity: 1,
+        weight: 2,
+        interactive: false,
+      }));
+      bounds.extend(location);
+    }
+
+    if (bounds.isValid()) {
+      map.fitBounds(bounds, {
+        paddingTopLeft: [left, top],
+        paddingBottomRight: [right, bottom],
+        maxZoom: 16,
+      });
+    } else {
+      map.setView(DEFAULT_CENTER, DEFAULT_ZOOM);
+    }
+
+    const handleClick = pickMode && onMapClick
+      ? (event) => onMapClick({ lat: event.latlng.lat, lng: event.latlng.lng })
+      : null;
+    if (handleClick) {
+      map.on("click", handleClick);
+      map.getContainer().style.cursor = "crosshair";
+    }
+
+    return () => {
+      if (handleClick) map.off("click", handleClick);
+      map.getContainer().style.cursor = "";
+    };
+  }, [
+    polyline,
+    originLat,
+    originLng,
+    destinationLat,
+    destinationLng,
+    currentLat,
+    currentLng,
+    currentAccuracy,
+    markerLat,
+    markerLng,
+    top,
+    right,
+    bottom,
+    left,
+    editableOrigin,
+    editableDestination,
+    onPointChange,
+    pickMode,
+    onMapClick,
+  ]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const point = validPoint(focusPoint);
+    if (!map || !point) return;
+    map.flyTo([point.lat, point.lng], Math.max(map.getZoom(), 15), { duration: 0.7 });
+  }, [focusPoint]);
 
   return (
-    <div
-      ref={ref}
-      className="map-box"
-      role="region"
-      aria-label={`Interactive map from ${origin} to ${destination}`}
-    >
-      {error && (
-        <div className="map-load-error" role="alert">
-          <div className="map-load-error-card">
-            <span className="map-load-error-icon">
-              <MapPin size={22} strokeWidth={1.75} aria-hidden="true" />
-            </span>
-            <strong>Map unavailable</strong>
-            <span>{error}</span>
-          </div>
-        </div>
-      )}
+    <div className={`map-box${className ? ` ${className}` : ""}`}>
+      <div ref={containerRef} className="leaflet-container" role="region" aria-label="Map" />
+      {tileError && <p className="map-tile-notice" role="status">Map tiles could not be loaded.</p>}
     </div>
   );
 }

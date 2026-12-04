@@ -109,8 +109,12 @@ export default function RouteDetail() {
   );
   const map = (
     <MapView
-      origin={route?.origin_name || ""}
-      destination={route?.destination_name || ""}
+      originPoint={route?.origin_lat != null && route?.origin_lng != null
+        ? { lat: route.origin_lat, lng: route.origin_lng }
+        : resolvedPath?.origin || null}
+      destinationPoint={route?.destination_lat != null && route?.destination_lng != null
+        ? { lat: route.destination_lat, lng: route.destination_lng }
+        : resolvedPath?.destination || null}
       polyline={mapPolyline || undefined}
       padding={desktopMap ? DESKTOP_PADDING : COMPACT_PADDING}
     />
@@ -139,15 +143,14 @@ export default function RouteDetail() {
         <RouteResult
           route={route}
           polyline={route.polyline || mapPolyline}
-          mode={route.path_mode || resolvedPath?.mode}
           showMap={false}
           canEdit={Boolean(canEdit)}
           onDelete={removeRoute}
           onPathResolved={onPathResolved}
         />
-        {route.author?.username && (
+        {route.author?.username ? (
           <p className="route-author">Posted by <Link to={profile ? `/u/${encodeURIComponent(route.author.username)}` : `/login?redirect=${encodeURIComponent(`/u/${route.author.username}`)}`}>{route.author.username}</Link></p>
-        )}
+        ) : route.source === "community" ? <p className="route-author">Posted by Deleted user</p> : null}
         {route.notes && <p className="route-notes">{route.notes}</p>}
 
         <section className="route-photos" aria-labelledby="photos-heading">

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import { EmptyState, LoadingState } from "../../components/StatusMessage";
+import Avatar from "../../components/Avatar";
 import { Bell, Bot, LockKeyhole, LockKeyholeOpen } from "lucide-react";
 
 function formatDate(value) {
@@ -158,11 +159,22 @@ export default function AdminUsers() {
                 return (
                   <tr key={user.id}>
                     <td>
-                      <strong>{user.username}</strong>
-                      {user.full_name && (
-                        <small className="admin-subtext">{user.full_name}</small>
-                      )}
-                      {user.role === "admin" && <span className="badge">Admin</span>}
+                      <div className="admin-user-cell">
+                        <Avatar
+                          src={user.avatar_url}
+                          name={user.full_name || user.username}
+                          alt={`${user.username}'s avatar`}
+                          className="admin-user-avatar"
+                          fallbackClassName="admin-user-avatar admin-user-avatar-fallback"
+                        />
+                        <span>
+                          <strong>{user.username}</strong>
+                          {user.full_name && (
+                            <small className="admin-subtext">{user.full_name}</small>
+                          )}
+                          {user.role === "admin" && <span className="badge">Admin</span>}
+                        </span>
+                      </div>
                     </td>
                     <td><span className={`badge ${(user.warning_count ?? 0) > 0 ? "admin-status-warned" : ""}`}>{user.warning_count ?? 0} warnings</span></td>
                     <td>{user.is_suspended ? <span className="badge admin-status-suspended">Suspended - {formatDate(user.suspended_until)}</span> : <span className="badge admin-status-active">Active</span>}</td>

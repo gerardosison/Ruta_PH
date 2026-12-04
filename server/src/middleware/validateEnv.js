@@ -2,7 +2,6 @@ const requiredVariables = [
   "SUPABASE_URL",
   "SUPABASE_SERVICE_ROLE_KEY",
   "CLIENT_URL",
-  "GOOGLE_MAPS_API_KEY",
   "GEMINI_API_KEY",
 ];
 

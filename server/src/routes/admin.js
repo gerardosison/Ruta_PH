@@ -424,7 +424,7 @@ router.patch("/photos/:id/hidden", async (req, res) =>
 router.get("/users", async (req, res) => {
   let query = supabase
     .from("profiles")
-    .select("id, username, full_name, role, warning_count, is_suspended, suspended_until, ai_daily_limit")
+    .select("id, username, full_name, avatar_url, role, warning_count, is_suspended, suspended_until, ai_daily_limit")
     .order("username")
     .limit(100);
   const term = searchTerm(req.query.q);

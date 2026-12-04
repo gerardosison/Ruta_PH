@@ -7,7 +7,7 @@ uses Supabase Auth; all application data is accessed through the server.
 
 - Node.js 20 or newer and npm
 - A Supabase project with the Ruta PH database schema
-- Google Maps Platform and Gemini API credentials
+- OpenStreetMap tiles, Nominatim geocoding, OSRM road paths, and Gemini credentials
 
 The repository does not currently include the original table-creation schema.
 For a new Supabase project, provision the schema used by this application before
@@ -121,7 +121,6 @@ client.
 | `VITE_SUPABASE_URL` | Supabase project URL |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key used for Auth |
 | `VITE_API_URL` | API origin, e.g. `http://localhost:5000` (no `/api` suffix) |
-| `VITE_GOOGLE_MAPS_BROWSER_KEY` | Browser Maps JavaScript key |
 
 ### Server (`server/.env`)
 
@@ -130,7 +129,8 @@ client.
 | `SUPABASE_URL` | Yes | Supabase project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | Yes | Server-only Supabase service-role key |
 | `CLIENT_URL` | Yes | Allowed client origin(s), comma-separated |
-| `GOOGLE_MAPS_API_KEY` | Yes | Server Maps key, restricted to Routes API |
+| `NOMINATIM_CONTACT` | No | Contact email or URL included in the RutaPH Nominatim User-Agent |
+| `OSRM_URL` | No | OSRM service base URL; defaults to `https://router.project-osrm.org` |
 | `GEMINI_API_KEY` | Yes | Server Gemini key |
 | `PORT` | No | Server port; Render supplies this in deployment |
 | `AI_DAILY_LIMIT` | No | Default AI request limit (defaults to 10) |
@@ -140,8 +140,16 @@ client.
 For local development set `CLIENT_URL` to `http://localhost:5173`. Origins can be
 comma-separated when needed, for example to allow both local development and a
 deployed client. Use the exact deployed Vercel origin in Render's `CLIENT_URL`
-setting, then redeploy the server. Keep the service-role, Gemini, and server
-Maps keys only in the server environment.
+setting, then redeploy the server. Keep the service-role and Gemini keys only in
+the server environment.
+
+Apply `server/migrations/003_openstreetmap.sql` in the Supabase SQL editor before
+starting the OSM build. It creates the server-only geocode cache, adds route
+coordinates, clears cached AI results and stored route paths, and converts legacy
+path modes. Nominatim lookups happen only after a route-path request, are cached,
+and are throttled to at least 1.1 seconds between uncached requests per server
+process. The public OSRM demo provides driving paths only; every displayed line
+is approximate and is never a transit alignment.
 
 ## Run locally
 
@@ -170,7 +178,7 @@ Open the Vite URL printed in the client terminal (normally
 
 - Set the Vercel project root directory to `client`.
 - Build command: `npm run build`; output directory: `dist`.
-- Add the four client environment variables listed above. Set `VITE_API_URL`
+- Add the three client environment variables listed above. Set `VITE_API_URL`
   to the Render API origin, without `/api`.
 - `client/vercel.json` rewrites client-side routes to `index.html`.
 
@@ -193,7 +201,7 @@ Before relying on a host's free tier, check its current limits and policies:
 
 - [ ] Turn on email confirmation in Supabase Auth and configure a custom SMTP provider.
 - [ ] Set the deployed client URL as the Supabase Site URL and add it to Redirect URLs.
-- [ ] Add the deployed client URL to the browser Maps key's website/referrer restrictions.
-- [ ] Restrict the server Maps key to the Routes API only.
+- [ ] Keep OpenStreetMap attribution visible and allow a normal Referer header.
+- [ ] Use an identifying Nominatim User-Agent and switch providers if public-service limits are unsuitable.
 - [ ] Confirm RLS is enabled on every application table using the SQL query above.
 - [ ] Check the current Vercel and Render free-tier limits before depending on them.

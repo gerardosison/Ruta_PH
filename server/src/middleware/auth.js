@@ -1,8 +1,7 @@
 import { supabase } from "../supabaseClient.js";
+import { isGmail } from "../lib/email.js";
 
-export const isEmailConfirmed = (user) => Boolean(
-  user?.email_confirmed_at || user?.confirmed_at
-);
+export const isEmailConfirmed = (user) => Boolean(user?.email_confirmed_at);
 
 export function createRequireAuth(authClient = supabase) {
   return async function requireAuthenticatedUser(req, res, next) {
@@ -17,7 +16,13 @@ export function createRequireAuth(authClient = supabase) {
     if (!isEmailConfirmed(data.user)) {
       return res.status(403).json({
         error: "Confirm your email address before using Ruta PH.",
-        code: "email_not_confirmed",
+        code: "EMAIL_NOT_VERIFIED",
+      });
+    }
+    if (!isGmail(data.user.email)) {
+      return res.status(403).json({
+        error: "Only Gmail accounts can use Ruta PH.",
+        code: "GMAIL_ONLY",
       });
     }
 

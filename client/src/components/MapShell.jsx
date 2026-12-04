@@ -1,8 +1,9 @@
 import { cloneElement, useEffect, useMemo, useRef, useState } from "react";
-import { Grip, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronUp, Grip } from "lucide-react";
 
 const SHEET_STATES = ["peek", "half", "full"];
 const SHEET_HEIGHTS = { peek: 124, half: 0.5, full: 0.9 };
+const MOBILE_TAB_BAR_FALLBACK_HEIGHT = 64;
 
 function heightFor(state) {
   if (state === "peek") return SHEET_HEIGHTS.peek;
@@ -18,13 +19,31 @@ export default function MapShell({ panel, map, panelLabel = "Route search and di
   const [dragging, setDragging] = useState(false);
   const [panelCollapsed, setPanelCollapsed] = useState(false);
   const [expandedSheetState, setExpandedSheetState] = useState(sheetState);
-  const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 899px)").matches);
+  const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 767px)").matches);
+  const [mobileTabBarHeight, setMobileTabBarHeight] = useState(MOBILE_TAB_BAR_FALLBACK_HEIGHT);
 
   useEffect(() => {
-    const media = window.matchMedia("(max-width: 899px)");
+    const media = window.matchMedia("(max-width: 767px)");
     const update = (event) => setMobile(event.matches);
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    const tabBar = document.querySelector(".mobile-tab-bar");
+    const updateHeight = () => {
+      setMobileTabBarHeight(
+        tabBar?.getBoundingClientRect().height || MOBILE_TAB_BAR_FALLBACK_HEIGHT
+      );
+    };
+    const resizeObserver = tabBar ? new ResizeObserver(updateHeight) : null;
+    if (resizeObserver) resizeObserver.observe(tabBar);
+    window.addEventListener("resize", updateHeight);
+    Promise.resolve().then(updateHeight);
+    return () => {
+      resizeObserver?.disconnect();
+      window.removeEventListener("resize", updateHeight);
+    };
   }, []);
 
   const mapWithPadding = useMemo(() => {
@@ -33,11 +52,15 @@ export default function MapShell({ panel, map, panelLabel = "Route search and di
     return cloneElement(map, {
       padding: {
         ...map.props.padding,
-        ...(mobile ? { bottom: panelCollapsed ? 24 : heightFor(sheetState) } : {}),
+        ...(mobile ? {
+          bottom: panelCollapsed
+            ? 24 + mobileTabBarHeight
+            : heightFor(sheetState) + mobileTabBarHeight,
+        } : {}),
         ...(!mobile && panelCollapsed ? { left: 24 } : {}),
       },
     });
-  }, [map, mobile, panelCollapsed, sheetState]);
+  }, [map, mobile, mobileTabBarHeight, panelCollapsed, sheetState]);
 
   function onPointerDown(event) {
     if (!mobile || panelCollapsed) return;
@@ -55,6 +78,7 @@ export default function MapShell({ panel, map, panelLabel = "Route search and di
     if (Math.abs(delta) > 6) draggedRef.current = true;
     const nextHeight = Math.min(heightFor("full"), Math.max(SHEET_HEIGHTS.peek, drag.startHeight + delta));
     panelRef.current.style.setProperty("--sheet-height", `${nextHeight}px`);
+    panelRef.current.closest(".map-shell")?.style.setProperty("--sheet-visible-height", `${nextHeight}px`);
   }
 
   function onPointerUp(event) {
@@ -65,6 +89,7 @@ export default function MapShell({ panel, map, panelLabel = "Route search and di
     if (!draggedRef.current) return;
     const height = panelRef.current?.getBoundingClientRect().height || 124;
     panelRef.current?.style.removeProperty("--sheet-height");
+    panelRef.current?.closest(".map-shell")?.style.removeProperty("--sheet-visible-height");
     const nearest = SHEET_STATES.reduce((best, state) =>
       Math.abs(heightFor(state) - height) < Math.abs(heightFor(best) - height) ? state : best,
     SHEET_STATES[0]);
@@ -108,9 +133,13 @@ export default function MapShell({ panel, map, panelLabel = "Route search and di
           {mobile && !panelCollapsed ? (
             <Grip size={18} strokeWidth={1.75} aria-hidden="true" />
           ) : panelCollapsed ? (
-            <PanelLeftOpen size={18} strokeWidth={1.75} aria-hidden="true" />
+            mobile
+              ? <ChevronUp size={18} strokeWidth={1.75} aria-hidden="true" />
+              : <ChevronRight size={18} strokeWidth={1.75} aria-hidden="true" />
           ) : (
-            <PanelLeftClose size={18} strokeWidth={1.75} aria-hidden="true" />
+            mobile
+              ? <Grip size={18} strokeWidth={1.75} aria-hidden="true" />
+              : <ChevronLeft size={18} strokeWidth={1.75} aria-hidden="true" />
           )}
           <span className="sr-only">
             {mobile && !panelCollapsed

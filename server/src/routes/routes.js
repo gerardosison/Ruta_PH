@@ -3,13 +3,17 @@ import multer from "multer";
 import crypto from "crypto";
 import { supabase } from "../supabaseClient.js";
 import { requireAuth } from "../middleware/auth.js";
-import { getRoutePath } from "../lib/maps.js";
+import { geocodePlace } from "../lib/geocode.js";
+import { getRoadPath } from "../lib/roadpath.js";
 import { validateUuidParam } from "../middleware/validateUuidParam.js";
 
 const router = Router();
 router.param("id", validateUuidParam);
 router.param("photoId", validateUuidParam);
 const BUCKET = "route-photos";
+const PATH_RETRY_DELAY_MS = 10 * 60 * 1000;
+const failedPathLookups = new Map();
+const pendingPathLookups = new Map();
 const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
@@ -113,51 +117,122 @@ router.get("/", async (req, res) => {
   res.json(rows);
 }); 
 
-// ---------- GET /api/routes/:id/path (public path) ----------
+function routePoint(route, name) {
+  const lat = Number(route[`${name}_lat`]);
+  const lng = Number(route[`${name}_lng`]);
+  return route[`${name}_lat`] != null && route[`${name}_lng`] != null &&
+    Number.isFinite(lat) && Number.isFinite(lng)
+    ? { lat, lng }
+    : null;
+}
+
+function pathResponse(polyline = null, origin = null, destination = null) {
+  return { polyline, mode: "road", origin, destination };
+}
+
+async function resolveRoutePath(route) {
+  let origin = routePoint(route, "origin");
+  let destination = routePoint(route, "destination");
+
+  const [originResult, destinationResult] = await Promise.all([
+    origin ? null : geocodePlace(route.origin_name),
+    destination ? null : geocodePlace(route.destination_name),
+  ]);
+  origin ||= originResult;
+  destination ||= destinationResult;
+
+  const updates = {};
+  if (origin && !routePoint(route, "origin")) {
+    updates.origin_lat = origin.lat;
+    updates.origin_lng = origin.lng;
+  }
+  if (destination && !routePoint(route, "destination")) {
+    updates.destination_lat = destination.lat;
+    updates.destination_lng = destination.lng;
+  }
+
+  let polyline = origin && destination ? route.polyline || null : null;
+  let failed = !origin || !destination;
+  if (!polyline && origin && destination) {
+    const path = await getRoadPath(origin, destination);
+    polyline = path?.polyline || null;
+    failed = !polyline;
+    if (polyline) {
+      updates.polyline = polyline;
+      updates.path_mode = "road";
+    }
+  }
+
+  if (Object.keys(updates).length) {
+    const { error } = await supabase
+      .from("routes")
+      .update(updates)
+      .eq("id", route.id)
+      .eq("origin_name", route.origin_name)
+      .eq("destination_name", route.destination_name);
+    if (error) {
+      console.error("Could not cache route path data");
+      failed = true;
+    }
+  }
+
+  return { response: pathResponse(polyline, origin, destination), failed };
+}
+
+// Geocoding starts only after a route is explicitly opened; no autocomplete/as-you-type request is made.
 router.get("/:id/path", async (req, res) => {
+  const nullPath = pathResponse();
   try {
     const { data: route, error } = await supabase
       .from("routes")
-      .select("id, is_hidden, polyline, path_mode, origin_name, destination_name")
+      .select("id, is_hidden, polyline, origin_name, destination_name, origin_lat, origin_lng, destination_lat, destination_lng")
       .eq("id", req.params.id)
       .maybeSingle();
 
     if (error) {
-      console.error("Route path lookup failed");
-      return res.json({ polyline: null, mode: null });
+      console.error("Could not load route path");
+      return res.json(nullPath);
     }
     if (!route || route.is_hidden) {
       return res.status(404).json({ error: "Route not found" });
     }
-    if (route.polyline) {
-      return res.json({
-        polyline: route.polyline,
-        mode: route.path_mode,
-      });
+
+    const origin = routePoint(route, "origin");
+    const destination = routePoint(route, "destination");
+    if (route.polyline && origin && destination) {
+      return res.json(pathResponse(route.polyline, origin, destination));
     }
 
-    const path = await getRoutePath(route.origin_name, route.destination_name);
-    if (path.polyline) {
-      const { error: updateError } = await supabase
-        .from("routes")
-        .update({
-          polyline: path.polyline,
-          path_mode: path.mode,
-        })
-        .eq("id", route.id)
-        .eq("origin_name", route.origin_name)
-        .eq("destination_name", route.destination_name)
-        .is("polyline", null);
-      if (updateError) {
-        console.error("Route path cache update failed");
-        return res.json(path);
-      }
+    const failedUntil = failedPathLookups.get(route.id);
+    if (failedUntil && failedUntil > Date.now()) {
+      return res.json(pathResponse(null, origin, destination));
+    }
+    failedPathLookups.delete(route.id);
+
+    if (pendingPathLookups.has(route.id)) {
+      const result = await pendingPathLookups.get(route.id);
+      return res.json(result.response);
     }
 
-    return res.json(path);
+    const lookup = resolveRoutePath(route)
+      .then((result) => {
+        if (result.failed) {
+          failedPathLookups.set(route.id, Date.now() + PATH_RETRY_DELAY_MS);
+        }
+        return result;
+      })
+      .catch(() => {
+        failedPathLookups.set(route.id, Date.now() + PATH_RETRY_DELAY_MS);
+        return { response: nullPath, failed: true };
+      })
+      .finally(() => pendingPathLookups.delete(route.id));
+    pendingPathLookups.set(route.id, lookup);
+
+    const result = await lookup;
+    return res.json(result.response);
   } catch {
-    console.error("Route path lookup failed");
-    return res.json({ polyline: null, mode: null });
+    failedPathLookups.set(req.params.id, Date.now() + PATH_RETRY_DELAY_MS);
+    return res.json(nullPath);
   }
 });
 
@@ -236,6 +311,8 @@ router.put("/:id", requireAuth, async (req, res) => {
   const locationsChanged =
     origin_name.trim() !== existing.origin_name ||
     destination_name.trim() !== existing.destination_name;
+  const originChanged = origin_name.trim() !== existing.origin_name;
+  const destinationChanged = destination_name.trim() !== existing.destination_name;
 
   const { error } = await supabase
     .from("routes")
@@ -243,7 +320,12 @@ router.put("/:id", requireAuth, async (req, res) => {
       title: title.trim(),
       origin_name: origin_name.trim(),
       destination_name: destination_name.trim(),
-      ...(locationsChanged ? { polyline: null, path_mode: null } : {}),
+      ...(locationsChanged ? {
+        polyline: null,
+        path_mode: null,
+      } : {}),
+      ...(originChanged ? { origin_lat: null, origin_lng: null } : {}),
+      ...(destinationChanged ? { destination_lat: null, destination_lng: null } : {}),
       notes: notes?.trim() || null,
       total_fare: sum(steps, "fare"),
       total_minutes: sum(steps, "minutes"),
@@ -251,6 +333,7 @@ router.put("/:id", requireAuth, async (req, res) => {
     })
     .eq("id", existing.id);
   if (error) return res.status(400).json({ error: error.message });
+  if (locationsChanged) failedPathLookups.delete(existing.id);
 
   await supabase.from("route_steps").delete().eq("route_id", existing.id);
   const { error: insertErr } = await supabase

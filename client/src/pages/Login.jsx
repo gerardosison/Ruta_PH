@@ -1,62 +1,116 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { supabase } from "../lib/supabase";
+import { useAuth } from "../context/AuthContext";
 import AuthBrand from "../components/AuthBrand";
 import PasswordField from "../components/PasswordField";
+import { isGmail } from "../lib/email";
+import { supabase } from "../lib/supabase";
+
+const EMAIL_REDIRECT = `${window.location.origin}/auth/confirmed`;
+
+function loginErrorMessage(error) {
+  const message = String(error?.message || "").toLowerCase();
+  if (message.includes("rate") || message.includes("too many") || message.includes("security purposes")) {
+    return "Too many attempts. Please wait a while before trying again.";
+  }
+  if (message.includes("invalid login credentials") || message.includes("invalid credentials")) {
+    return "Email or password is incorrect.";
+  }
+  return "Could not log in right now. Please try again.";
+}
+
+function safePath(value) {
+  return typeof value === "string" && value.startsWith("/") && !value.startsWith("//")
+    ? value
+    : null;
+}
 
 export default function Login() {
   const nav = useNavigate();
   const location = useLocation();
+  const { authMessage, clearAuthMessage } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmationNeeded, setConfirmationNeeded] = useState(false);
   const [message, setMessage] = useState("");
+  const [resendSeconds, setResendSeconds] = useState(0);
+
+  useEffect(() => {
+    if (resendSeconds <= 0) return undefined;
+    const timer = setTimeout(() => setResendSeconds((seconds) => Math.max(0, seconds - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [resendSeconds]);
 
   function getRedirect() {
-    const redirect = new URLSearchParams(location.search).get("redirect");
-    return redirect?.startsWith("/") && !redirect.startsWith("//") ? redirect : "/";
+    const from = location.state?.from;
+    const fromPath = typeof from === "string"
+      ? safePath(from)
+      : safePath(from?.pathname ? `${from.pathname}${from.search || ""}${from.hash || ""}` : null);
+    const queryPath = safePath(new URLSearchParams(location.search).get("redirect"));
+    return fromPath || queryPath || "/";
   }
 
-  async function submit(e) {
-    e.preventDefault();
+  async function submit(event) {
+    event.preventDefault();
     setError("");
     setMessage("");
     setConfirmationNeeded(false);
+    clearAuthMessage();
+    if (!isGmail(email)) {
+      setError("Use a valid @gmail.com address.");
+      return;
+    }
+
     setBusy(true);
     try {
-      const { data, error: signInError } = await supabase.auth.signInWithPassword({ email, password });
+      const { data, error: signInError } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
       if (signInError) {
-        const unconfirmed = signInError.code === "email_not_confirmed" || signInError.message.toLowerCase().includes("email not confirmed");
+        const signInMessage = String(signInError.message || "").toLowerCase();
+        const unconfirmed = signInError.code === "email_not_confirmed" ||
+          signInMessage.includes("email not confirmed") ||
+          signInMessage.includes("email not verified");
         setConfirmationNeeded(unconfirmed);
-        setError(unconfirmed ? "Confirm your email address before logging in." : "Could not log in. Check your email and password and try again.");
+        setError(unconfirmed
+          ? "Confirm your email address before logging in."
+          : loginErrorMessage(signInError));
         return;
       }
-      if (!data.session?.user?.email_confirmed_at && !data.session?.user?.confirmed_at) {
+      if (!data.session?.user?.email_confirmed_at) {
         await supabase.auth.signOut();
         setConfirmationNeeded(true);
         setError("Confirm your email address before logging in.");
         return;
       }
       nav(getRedirect(), { replace: true });
-    } catch {
-      setError("Could not log in right now. Please try again.");
+    } catch (loginError) {
+      setError(loginErrorMessage(loginError));
     } finally {
       setBusy(false);
     }
   }
 
   async function resendConfirmation() {
+    if (resendSeconds > 0 || busy) return;
     setBusy(true);
     setError("");
     setMessage("");
+    setResendSeconds(60);
     try {
-      const { error: resendError } = await supabase.auth.resend({ type: "signup", email });
-      if (resendError) setError("Could not resend the confirmation email. Please try again later.");
-      else setMessage("If your email needs confirmation, a new link is on its way.");
+      const { error: resendError } = await supabase.auth.resend({
+        type: "signup",
+        email: email.trim(),
+        options: { emailRedirectTo: EMAIL_REDIRECT },
+      });
+      setMessage(resendError
+        ? "Could not resend right now. Please wait before trying again."
+        : "If this address needs confirmation, a new link is on its way.");
     } catch {
-      setError("Could not resend the confirmation email. Please try again later.");
+      setMessage("Could not resend right now. Please wait before trying again.");
     } finally {
       setBusy(false);
     }
@@ -68,12 +122,17 @@ export default function Login() {
       <h1>Welcome back</h1>
       <p className="auth-subtitle">Log in to find your next route.</p>
       <form onSubmit={submit} aria-label="Log in">
-        <label className="field" htmlFor="login-email"><span>Email</span><input id="login-email" type="email" placeholder="Email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
-        <PasswordField id="login-password" label="Password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <label className="field" htmlFor="login-email"><span>Gmail address</span><input id="login-email" name="ruta-login-email" type="email" placeholder="you@gmail.com" autoComplete="off" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+        <PasswordField id="login-password" name="ruta-login-password" label="Password" autoComplete={location.state?.loggedOut ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} />
+        {authMessage && <p className="error" role="alert">{authMessage}</p>}
         {error && <p className="error" role="alert">{error}</p>}
         {message && <p className="success" role="status">{message}</p>}
         <button className="auth-submit" disabled={busy} aria-busy={busy}>{busy ? "Logging in..." : "Log in"}</button>
-        {confirmationNeeded && <button type="button" className="btn-secondary auth-submit" disabled={busy || !email.trim()} onClick={resendConfirmation}>{busy ? "Sending..." : "Resend confirmation email"}</button>}
+        {confirmationNeeded && (
+          <button type="button" className="btn-secondary auth-submit" disabled={busy || resendSeconds > 0 || !email.trim()} onClick={resendConfirmation}>
+            {busy ? "Sending..." : resendSeconds > 0 ? `Resend confirmation in ${resendSeconds}s` : "Resend confirmation email"}
+          </button>
+        )}
       </form>
       <p className="auth-links"><Link to="/forgot-password">Forgot password?</Link><span>No account yet? <Link to="/register">Register</Link></span></p>
     </div>

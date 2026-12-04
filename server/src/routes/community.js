@@ -2,6 +2,8 @@ import { Router } from "express";
 import { supabase } from "../supabaseClient.js";
 import { requireAuth } from "../middleware/auth.js";
 import { validateUuidParam } from "../middleware/validateUuidParam.js";
+import { notifyRouteAuthor } from "../lib/notify.js";
+import { refreshStats } from "../lib/stats.js";
 
 const router = Router();
 router.param("id", validateUuidParam);
@@ -15,26 +17,6 @@ async function getVisibleRoute(id) {
     .eq("id", id)
     .maybeSingle();
   return data && !data.is_hidden ? data : null;
-}
-
-// Recalculate the counters stored on the route row
-async function refreshStats(routeId) {
-  const { data: ratings } = await supabase.from("ratings").select("stars").eq("route_id", routeId);
-  const { data: checks } = await supabase.from("verifications").select("status").eq("route_id", routeId);
-
-  const total = (ratings || []).reduce((t, r) => t + r.stars, 0);
-  const count = ratings?.length || 0;
-
-  await supabase
-    .from("routes")
-    .update({
-      avg_rating: count ? Math.round((total / count) * 100) / 100 : 0,
-      rating_count: count,
-      // "verified" and "still accurate" both confirm the route is correct
-      verified_count: (checks || []).filter((c) => c.status !== "outdated").length,
-      outdated_count: (checks || []).filter((c) => c.status === "outdated").length,
-    })
-    .eq("id", routeId);
 }
 
 async function createReport({ userId, type, routeId, commentId, reason }) {
@@ -85,10 +67,12 @@ router.post("/:id/comments", requireAuth, async (req, res) => {
   const route = await getVisibleRoute(req.params.id);
   if (!route) return res.status(404).json({ error: "Route not found" });
 
-  const { error } = await supabase
+  const { data: comment, error } = await supabase
     .from("comments")
-    .insert({ route_id: route.id, user_id: req.user.id, body });
+    .insert({ route_id: route.id, user_id: req.user.id, body })
+    .select("id").single();
   if (error) return res.status(400).json({ error: error.message });
+  await notifyRouteAuthor({ routeId: route.id, actorId: req.user.id, type: "comment", commentId: comment.id });
   res.status(201).json({ ok: true });
 });
 
@@ -129,6 +113,7 @@ router.put("/:id/rating", requireAuth, async (req, res) => {
     .upsert({ route_id: route.id, user_id: req.user.id, stars }, { onConflict: "route_id,user_id" });
   if (error) return res.status(400).json({ error: error.message });
 
+  await notifyRouteAuthor({ routeId: route.id, actorId: req.user.id, type: "rating", stars });
   await refreshStats(route.id);
   res.json({ ok: true });
 });

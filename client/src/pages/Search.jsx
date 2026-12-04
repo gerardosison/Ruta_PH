@@ -1,19 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowUpDown,
-  Circle,
-  MapPin,
   Star,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import MapShell from "../components/MapShell";
 import MapView from "../components/MapView";
+import PlacePicker from "../components/PlacePicker";
 import RouteResult from "../components/RouteResult";
 import { EmptyState } from "../components/StatusMessage";
+import BrandLogo from "../components/BrandLogo";
 import { api } from "../lib/api";
 import { verificationStatus } from "../lib/status";
+import { getCurrentLocation, getLocationErrorMessage } from "../lib/geolocation";
 
 const SECTIONS = [
   ["top_rated", "Top rated"],
@@ -54,8 +55,15 @@ function FeedSkeleton() {
 
 export default function Search() {
   const { session, profile } = useAuth();
-  const [origin, setOrigin] = useState("");
-  const [destination, setDestination] = useState("");
+  const location = useLocation();
+  const locationRequest = useRef(0);
+  const [origin, setOrigin] = useState(null);
+  const [destination, setDestination] = useState(() => location.state?.destination || null);
+  const [pickMode, setPickMode] = useState(null);
+  const [currentLocation, setCurrentLocation] = useState(null);
+  const [focusPoint, setFocusPoint] = useState(null);
+  const [locationStatus, setLocationStatus] = useState("");
+  const [locationMessage, setLocationMessage] = useState("");
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -66,9 +74,62 @@ export default function Search() {
   const [desktopMap, setDesktopMap] = useState(() =>
     window.matchMedia("(min-width: 900px)").matches
   );
-  const [sheetState, setSheetState] = useState("peek");
+  const [sheetState, setSheetState] = useState("half");
 
   const activeTab = session && tab === "following" ? "following" : "home";
+
+  const setOriginPoint = useCallback((point) => {
+    locationRequest.current += 1;
+    setOrigin(point);
+    if (!point || (currentLocation && (point.lat !== currentLocation.lat || point.lng !== currentLocation.lng))) {
+      setCurrentLocation(null);
+      setLocationStatus("");
+      setLocationMessage("");
+    }
+  }, [currentLocation]);
+
+  async function locateOrigin() {
+    if (!session) {
+      setLocationStatus("unavailable");
+      setLocationMessage("Log in to use your current location.");
+      setGuestPrompt(true);
+      return;
+    }
+
+    const requestId = ++locationRequest.current;
+    setLocationStatus("asking");
+    setLocationMessage("Getting your location...");
+    try {
+      const fix = await getCurrentLocation();
+      if (locationRequest.current !== requestId) return;
+      const point = { lat: fix.lat, lng: fix.lng, label: "My current location" };
+      setCurrentLocation(fix);
+      setOrigin(point);
+      setPickMode(null);
+      setFocusPoint(fix);
+      setLocationMessage("Location found. Looking up a general place name...");
+
+      try {
+        const reverse = await api(`/places/reverse?lat=${fix.lat.toFixed(3)}&lng=${fix.lng.toFixed(3)}`);
+        if (locationRequest.current !== requestId) return;
+        if (reverse.label) {
+          setOrigin((current) => current && current.lat === fix.lat && current.lng === fix.lng
+            ? { ...current, label: reverse.label }
+            : current);
+        }
+        setLocationStatus("success");
+        setLocationMessage("Location found.");
+      } catch {
+        if (locationRequest.current !== requestId) return;
+        setLocationStatus("success");
+        setLocationMessage("Location set, but its general place name could not be loaded.");
+      }
+    } catch (locationError) {
+      if (locationRequest.current !== requestId) return;
+      setLocationStatus(locationError.code || "unavailable");
+      setLocationMessage(getLocationErrorMessage(locationError));
+    }
+  }
 
   useEffect(() => {
     const media = window.matchMedia("(min-width: 900px)");
@@ -97,7 +158,15 @@ export default function Search() {
     setResolvedPath(null);
     setBusy(true);
     try {
-      setResult(await api("/search", { method: "POST", body: { origin, destination } }));
+      setResult(await api("/search", {
+        method: "POST",
+        body: {
+          origin: origin.label,
+          destination: destination.label,
+          origin_point: origin,
+          destination_point: destination,
+        },
+      }));
     } catch (err) {
       setError(err.message);
     }
@@ -116,10 +185,36 @@ export default function Search() {
   }
 
   function swapLocations() {
+    locationRequest.current += 1;
+    setLocationStatus("");
+    setLocationMessage("");
     setOrigin(destination);
     setDestination(origin);
     setGuestPrompt(false);
   }
+
+  const onPointChange = useCallback((which, point) => {
+    const updatePoint = (current) => {
+      if (!current) return current;
+      const label = current.label.startsWith("Dropped pin (")
+        ? `Dropped pin (${point.lat.toFixed(5)}, ${point.lng.toFixed(5)})`
+        : current.label;
+      return { ...current, ...point, label };
+    };
+    if (which === "origin") setOrigin(updatePoint);
+    if (which === "destination") setDestination(updatePoint);
+  }, []);
+
+  const onMapClick = useCallback(({ lat, lng }) => {
+    const point = {
+      lat,
+      lng,
+      label: `Dropped pin (${lat.toFixed(5)}, ${lng.toFixed(5)})`,
+    };
+    if (pickMode === "origin") setOriginPoint(point);
+    if (pickMode === "destination") setDestination(point);
+    setPickMode(null);
+  }, [pickMode, setOriginPoint]);
 
   function backToDiscover() {
     setResult(null);
@@ -149,16 +244,33 @@ export default function Search() {
       ? resolvedPath.polyline
       : null);
   const onPathResolved = useCallback((path) => setResolvedPath(path), []);
+  const hasResult = Boolean(result);
   const feedLoading = feed.tab !== activeTab;
   const feedEmpty = feed.data && SECTIONS.every(([key]) => feed.data[key].length === 0);
+  const routeOriginLat = route?.origin_lat;
+  const routeOriginLng = route?.origin_lng;
+  const routeDestinationLat = route?.destination_lat;
+  const routeDestinationLng = route?.destination_lng;
+  const resolvedOriginPoint = resolvedPath?.origin || origin;
+  const resolvedDestinationPoint = resolvedPath?.destination || destination;
   const mapNode = useMemo(() => (
     <MapView
-      origin={route?.origin_name || ""}
-      destination={route?.destination_name || ""}
+      originPoint={routeOriginLat != null && routeOriginLng != null
+        ? { lat: routeOriginLat, lng: routeOriginLng }
+        : resolvedOriginPoint}
+      destinationPoint={routeDestinationLat != null && routeDestinationLng != null
+        ? { lat: routeDestinationLat, lng: routeDestinationLng }
+        : resolvedDestinationPoint}
       polyline={mapPolyline || undefined}
       padding={desktopMap ? DESKTOP_PADDING : COMPACT_PADDING}
+      editablePoints={hasResult ? null : { origin: true, destination: true }}
+      onPointChange={onPointChange}
+      pickMode={hasResult ? null : pickMode}
+      onMapClick={onMapClick}
+      currentLocation={currentLocation}
+      focusPoint={focusPoint}
     />
-  ), [route?.origin_name, route?.destination_name, mapPolyline, desktopMap]);
+  ), [hasResult, routeOriginLat, routeOriginLng, routeDestinationLat, routeDestinationLng, resolvedOriginPoint, resolvedDestinationPoint, mapPolyline, desktopMap, onPointChange, pickMode, onMapClick, currentLocation, focusPoint]);
 
   const panel = (
     <div className="map-panel-content">
@@ -175,7 +287,6 @@ export default function Search() {
           <RouteResult
             route={route}
             polyline={result.polyline}
-            mode={result.polyline ? "transit" : null}
             showMap={false}
             onPathResolved={onPathResolved}
           />
@@ -184,39 +295,41 @@ export default function Search() {
         <>
           <section className="directions-card" aria-labelledby="directions-title">
             <div className="directions-heading">
-              <span className="directions-mark"><MapPin size={18} strokeWidth={1.75} aria-hidden="true" /></span>
+              <span className="directions-mark"><BrandLogo /></span>
               <div>
                 <h1 id="directions-title">Where to?</h1>
-                <p>Find a way across the Philippines.</p>
+                <p>Suggestions are generated by AI (Gemini) from general knowledge of Philippine public transport. Place search and map data use OpenStreetMap (© OpenStreetMap contributors). Map lines are approximate road paths, not transit routes; community members verify routes.</p>
               </div>
             </div>
             <form onSubmit={submit} aria-label="Find a public transport route">
               <div className="directions-fields">
-                <label className="directions-field" htmlFor="map-origin">
-                  <Circle size={16} strokeWidth={1.75} aria-hidden="true" />
-                  <span className="sr-only">From</span>
-                  <input
-                    id="map-origin"
-                    placeholder="From (e.g. Lipa City Public Market)"
-                    autoComplete="street-address"
-                    value={origin}
-                    onChange={(event) => setOrigin(event.target.value)}
-                    onFocus={() => sheetState === "peek" && setSheetState("half")}
-                    required
-                  />
-                </label>
-                <label className="directions-field" htmlFor="map-destination">
-                  <MapPin size={16} strokeWidth={1.75} aria-hidden="true" />
-                  <span className="sr-only">To</span>
-                  <input
-                    id="map-destination"
-                    placeholder="To (e.g. SM Mall of Asia)"
-                    value={destination}
-                    onChange={(event) => setDestination(event.target.value)}
-                    onFocus={() => sheetState === "peek" && setSheetState("half")}
-                    required
-                  />
-                </label>
+                <PlacePicker
+                  id="map-origin"
+                  label="From"
+                  placeholder="Search a place (e.g. PITX)"
+                  point={origin}
+                  onChange={setOriginPoint}
+                  onPickMap={() => setPickMode((current) => current === "origin" ? null : "origin")}
+                  pickMode={pickMode === "origin"}
+                  searchEnabled={Boolean(session)}
+                  showLocationButton
+                  onUseLocation={locateOrigin}
+                  locationStatus={locationStatus}
+                  locationMessage={locationMessage}
+                  locationPrivacyNote={Boolean(currentLocation && origin?.lat === currentLocation.lat && origin?.lng === currentLocation.lng)}
+                  onFocus={() => sheetState === "peek" && setSheetState("half")}
+                />
+                <PlacePicker
+                  id="map-destination"
+                  label="To"
+                  placeholder="Search a place (e.g. SM Mall of Asia)"
+                  point={destination}
+                  onChange={setDestination}
+                  onPickMap={() => setPickMode((current) => current === "destination" ? null : "destination")}
+                  pickMode={pickMode === "destination"}
+                  searchEnabled={Boolean(session)}
+                  onFocus={() => sheetState === "peek" && setSheetState("half")}
+                />
                 <button
                   type="button"
                   className="swap-locations"
@@ -226,7 +339,10 @@ export default function Search() {
                   <ArrowUpDown size={16} strokeWidth={1.75} aria-hidden="true" />
                 </button>
               </div>
-              <button type="submit" className="get-directions" disabled={busy}>
+              {!origin || !destination ? (
+                <p className="directions-hint">Choose or place both pins to get directions.</p>
+              ) : null}
+              <button type="submit" className="get-directions" disabled={busy || !origin || !destination}>
                 {busy ? "Searching..." : "Get directions"}
               </button>
             </form>

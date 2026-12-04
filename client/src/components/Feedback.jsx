@@ -4,6 +4,7 @@ import { Star } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
 import { EmptyState } from "./StatusMessage";
+import Avatar from "./Avatar";
 
 const MARKERS = [
   { value: "verified", label: "Verified" },
@@ -97,7 +98,7 @@ export default function Feedback({ route, onChange }) {
   }
 
   return (
-    <section className="feedback">
+    <section className="feedback" id="comments">
       <h2>Community feedback</h2>
       <p className="feedback-summary">
         <Star size={16} strokeWidth={1.75} fill="currentColor" aria-hidden="true" />
@@ -181,13 +182,13 @@ export default function Feedback({ route, onChange }) {
                 to={profile ? `/u/${encodeURIComponent(comment.author.username)}` : `/login?redirect=${encodeURIComponent(`/u/${comment.author.username}`)}`}
                 aria-label={`View ${comment.author.username}'s profile`}
               >
-                {comment.author.avatar_url ? (
-                  <img className="comment-avatar" src={comment.author.avatar_url} alt={`${comment.author.username}'s avatar`} />
-                ) : (
-                  <span className="comment-avatar comment-avatar-fallback" aria-hidden="true">
-                    {comment.author.username.slice(0, 1).toUpperCase()}
-                  </span>
-                )}
+                <Avatar
+                  src={comment.author.avatar_url}
+                  name={comment.author.username}
+                  alt={`${comment.author.username}'s avatar`}
+                  className="comment-avatar"
+                  fallbackClassName="comment-avatar comment-avatar-fallback"
+                />
               </Link>}
               <div className="comment-author-line">
                 <strong>{comment.author?.username ? <Link to={profile ? `/u/${encodeURIComponent(comment.author.username)}` : `/login?redirect=${encodeURIComponent(`/u/${comment.author.username}`)}`}>{comment.author.username}</Link> : "Unknown"}</strong>

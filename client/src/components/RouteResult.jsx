@@ -59,16 +59,14 @@ function StepItem({ step, source }) {
           </p>
         )}
         {step.instructions && <p className="step-detail">{step.instructions}</p>}
-        {source === "ai" && step.source && (
-          <p className="step-source">
-            {step.source === "google_maps" ? "Google Maps data" : "AI knowledge"}
-            {confidence && (
-              <span className={`confidence-chip confidence-${confidence}`}>
-                {confidence}
-              </span>
-            )}
-          </p>
-        )}
+        <p className="step-source">
+          {source === "ai" ? "AI knowledge" : "Community"}
+          {source === "ai" && confidence && (
+            <span className={`confidence-chip confidence-${confidence}`}>
+              {confidence}
+            </span>
+          )}
+        </p>
       </div>
     </li>
   );
@@ -77,7 +75,6 @@ function StepItem({ step, source }) {
 export default function RouteResult({
   route,
   polyline,
-  mode,
   showMap = true,
   onPathResolved,
   canEdit = false,
@@ -87,8 +84,6 @@ export default function RouteResult({
   const [fetchedPath, setFetchedPath] = useState(null);
 
   useEffect(() => {
-    if (polyline) return undefined;
-
     let cancelled = false;
     api(`/routes/${route.id}/path`)
       .then((path) => {
@@ -103,7 +98,8 @@ export default function RouteResult({
           const resolvedPath = {
             routeId: route.id,
             polyline: null,
-            mode: null,
+            origin: null,
+            destination: null,
             error: err.message,
           };
           setFetchedPath(resolvedPath);
@@ -112,21 +108,32 @@ export default function RouteResult({
       });
 
     return () => { cancelled = true; };
-  }, [route.id, polyline, onPathResolved]);
+  }, [route.id, onPathResolved]);
 
   const fetchedPathIsReady = fetchedPath?.routeId === route.id;
-  const routePolyline = polyline || (fetchedPathIsReady ? fetchedPath.polyline : null);
-  const routeMode = polyline ? mode : fetchedPathIsReady ? fetchedPath.mode : null;
-  const loadingPath = !polyline && !fetchedPathIsReady;
+  const routePolyline = fetchedPathIsReady
+    ? fetchedPath.polyline ?? polyline ?? route.polyline ?? null
+    : polyline ?? route.polyline ?? null;
+  const originPoint = fetchedPathIsReady && fetchedPath.origin
+    ? fetchedPath.origin
+    : route.origin_lat != null && route.origin_lng != null
+      ? { lat: route.origin_lat, lng: route.origin_lng }
+      : null;
+  const destinationPoint = fetchedPathIsReady && fetchedPath.destination
+    ? fetchedPath.destination
+    : route.destination_lat != null && route.destination_lng != null
+      ? { lat: route.destination_lat, lng: route.destination_lng }
+      : null;
+  const loadingPath = !fetchedPathIsReady;
   const status = verificationStatus(route);
   const steps = route.route_steps || [];
   const caption = loadingPath
-    ? "Loading map details…"
-    : routeMode === "transit"
-      ? "Route line from Google Maps transit data."
-      : routeMode === "drive"
-        ? "Approximate road path between origin and destination. Google Maps has no transit data for this trip, so follow the steps below."
-        : "Map shows origin and destination only.";
+    ? "Locating places..."
+    : routePolyline
+      ? "Approximate road path from OpenStreetMap data. It is not a public-transport route: follow the steps below."
+      : originPoint || destinationPoint
+        ? "Pins show origin and destination only."
+        : "Could not locate these places on the map.";
 
   return (
     <section className="route-result">
@@ -167,9 +174,9 @@ export default function RouteResult({
         <>
           <MapView
             key={`${route.id}-${routePolyline || "no-path"}`}
-            origin={route.origin_name}
-            destination={route.destination_name}
-            polyline={routePolyline || undefined}
+            originPoint={originPoint}
+            destinationPoint={destinationPoint}
+            polyline={routePolyline}
           />
         </>
       )}

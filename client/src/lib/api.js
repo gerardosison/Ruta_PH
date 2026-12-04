@@ -16,7 +16,14 @@ export async function api(path, options = {}) {
   });
 
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.error || "Something went wrong");
+  if (!res.ok) {
+    const error = new Error(json.error || "Something went wrong");
+    error.code = json.code;
+    if (typeof window !== "undefined" && ["EMAIL_NOT_VERIFIED", "GMAIL_ONLY"].includes(json.code)) {
+      window.dispatchEvent(new window.CustomEvent("ruta-auth-policy-error", { detail: { code: json.code } }));
+    }
+    throw error;
+  }
   return json;
 }
 

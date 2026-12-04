@@ -3,7 +3,7 @@ import { Router } from "express";
 import { GoogleGenAI } from "@google/genai";
 import { supabase } from "../supabaseClient.js";
 import { requireAuth } from "../middleware/auth.js";
-import { getMapsTransit } from "../lib/maps.js";
+import { isValidPhilippinesPoint } from "../lib/placeValidation.js";
 
 const router = Router();
 
@@ -56,21 +56,12 @@ const normalize = (s) =>
 
 // ---------- Gemini ----------
 
-async function askGemini(origin, destination, maps) {
-  const mapsBlock = maps
-    ? `Google Maps transit data (use it as the base, you may add local modes it misses):
-${JSON.stringify({
-  duration: maps.duration,
-  fare: maps.fare,
-  steps: maps.steps,
-})}`
-    : "No Google Maps transit data was available for this trip. Rely on your own knowledge.";
-
+async function askGemini(origin, destination) {
   const prompt = `You help commuters in the Philippines travel using public vehicles.
 Origin: ${origin}
 Destination: ${destination}
 
-${mapsBlock}
+You have no live transit data. Rely on your knowledge of Philippine public transport and clearly state uncertainty.
 
 Return ONLY JSON in this exact shape:
 {
@@ -86,14 +77,14 @@ Return ONLY JSON in this exact shape:
       "minutes": number,
       "landmark": "a recognizable landmark near the boarding point or null",
       "instructions": "one or two plain sentences",
-      "source": "google_maps | ai_knowledge",
+      "source": "ai_knowledge",
       "confidence": "high | medium | low"
     }
   ]
 }
 Rules:
-- Do not invent exact jeepney route codes, signboards or fares with false certainty. When unsure, use confidence "low" and say so in instructions.
-- Use "google_maps" as the source only for steps taken from the Maps data above. Everything else is "ai_knowledge".`;
+- Never invent exact jeepney route codes, signboards or fares with false certainty. When unsure, use confidence "low" and say so in instructions.
+- Set every step source to "ai_knowledge".`;
 
   const response = await generateWithRetry(prompt);
 
@@ -107,8 +98,29 @@ Rules:
 // ---------- POST /api/search ----------
 
 router.post("/", requireAuth, async (req, res) => {
-  const origin = (req.body.origin || "").trim();
-  const destination = (req.body.destination || "").trim();
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+  const originInput = typeof body.origin === "string" ? body.origin.trim() : "";
+  const destinationInput = typeof body.destination === "string" ? body.destination.trim() : "";
+  const originPointProvided = body.origin_point != null;
+  const destinationPointProvided = body.destination_point != null;
+
+  if (originPointProvided !== destinationPointProvided) {
+    return res.status(400).json({ error: "Provide both origin and destination points" });
+  }
+
+  if (
+    (originPointProvided && !isValidPhilippinesPoint(body.origin_point)) ||
+    (destinationPointProvided && !isValidPhilippinesPoint(body.destination_point))
+  ) {
+    return res.status(400).json({
+      error: "Place points need a valid Philippines location and a label of up to 200 characters",
+    });
+  }
+
+  const originPoint = originPointProvided ? body.origin_point : null;
+  const destinationPoint = destinationPointProvided ? body.destination_point : null;
+  const origin = originPoint?.label.trim() || originInput;
+  const destination = destinationPoint?.label.trim() || destinationInput;
 
   if (!origin || !destination) {
     return res.status(400).json({
@@ -116,8 +128,11 @@ router.post("/", requireAuth, async (req, res) => {
     });
   }
 
-  const origin_key = normalize(origin);
-  const destination_key = normalize(destination);
+  const pointKey = (point) => point
+    ? `${point.lat.toFixed(3)},${point.lng.toFixed(3)}`
+    : "";
+  const origin_key = `${normalize(origin)}${originPoint ? `|${pointKey(originPoint)}` : ""}`;
+  const destination_key = `${normalize(destination)}${destinationPoint ? `|${pointKey(destinationPoint)}` : ""}`;
   const userId = req.user.id;
 
   const log = (cache_hit, status) =>
@@ -139,9 +154,16 @@ router.post("/", requireAuth, async (req, res) => {
 
   if (cached && new Date(cached.expires_at) > new Date()) {
     await log(true, "ok");
-
+    const cachedResult = { ...(cached.result || {}) };
+    delete cachedResult.polyline;
+    delete cachedResult.path_mode;
     return res.json({
-      ...cached.result,
+      ...cachedResult,
+      maps_used: false,
+      steps: (cachedResult.steps || []).map((step) => ({
+        ...step,
+        source: "ai_knowledge",
+      })),
       cached: true,
     });
   }
@@ -169,11 +191,12 @@ router.post("/", requireAuth, async (req, res) => {
   }
 
   try {
-    // 3. Maps, then Gemini
-    const maps = await getMapsTransit(origin, destination);
-    const ai_result = await askGemini(origin, destination, maps);
+    // Transit suggestions use Gemini knowledge only; there is no live transit feed.
+    const ai_result = await askGemini(
+      originPoint ? `${origin} (${originPoint.lat}, ${originPoint.lng})` : origin,
+      destinationPoint ? `${destination} (${destinationPoint.lat}, ${destinationPoint.lng})` : destination
+    );
 
-    // The code, not the AI, decides what may be labeled Google Maps
     const steps = (ai_result.steps || []).map((s, i) => ({
       step_order: i + 1,
       vehicle: s.vehicle,
@@ -183,10 +206,7 @@ router.post("/", requireAuth, async (req, res) => {
       minutes: s.minutes ?? null,
       landmark: s.landmark || null,
       instructions: s.instructions || null,
-      source:
-        maps && s.source === "google_maps"
-          ? "google_maps"
-          : "ai_knowledge",
+      source: "ai_knowledge",
       confidence: ["high", "medium", "low"].includes(s.confidence)
         ? s.confidence
         : "low",
@@ -204,9 +224,13 @@ router.post("/", requireAuth, async (req, res) => {
         title: ai_result.title || `${origin} to ${destination}`,
         origin_name: origin,
         destination_name: destination,
+        ...(originPoint && destinationPoint ? {
+          origin_lat: originPoint.lat,
+          origin_lng: originPoint.lng,
+          destination_lat: destinationPoint.lat,
+          destination_lng: destinationPoint.lng,
+        } : {}),
         source: "ai",
-        polyline: maps?.polyline || null,
-        path_mode: maps?.polyline ? "transit" : null,
         total_fare: ai_result.total_fare ?? null,
         total_minutes: ai_result.total_minutes ?? null,
       })
@@ -253,8 +277,7 @@ router.post("/", requireAuth, async (req, res) => {
       destination,
       total_fare: route.total_fare,
       total_minutes: route.total_minutes,
-      maps_used: Boolean(maps),
-      polyline: maps?.polyline || null,
+      maps_used: false,
       steps,
     };
 
@@ -264,7 +287,7 @@ router.post("/", requireAuth, async (req, res) => {
         origin_key,
         destination_key,
         result,
-        maps_data_used: Boolean(maps),
+        maps_data_used: false,
         created_at: new Date().toISOString(),
         expires_at: new Date(
           Date.now() + 30 * 24 * 60 * 60 * 1000

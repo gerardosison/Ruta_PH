@@ -1,28 +1,43 @@
 import { Router } from "express";
 import multer from "multer";
 import crypto from "crypto";
+import { rateLimit } from "express-rate-limit";
 import { supabase } from "../supabaseClient.js";
 import { requireAuth } from "../middleware/auth.js";
+import { detectAvatarFileType } from "../lib/avatarValidation.js";
 
 const router = Router();
-const AVATAR_BUCKET = "profile-avatars";
-const AVATAR_TYPES = new Map([
-  ["image/jpeg", { ext: "jpg", matches: (buffer) => buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff }],
-  ["image/png", { ext: "png", matches: (buffer) => buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) }],
-  ["image/webp", { ext: "webp", matches: (buffer) => buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP" }],
-]);
-const avatarUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+const AVATAR_BUCKET = "avatars";
+const LEGACY_AVATAR_BUCKET = "profile-avatars";
+const avatarUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } });
+const avatarUploadLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 10,
+  keyGenerator: (req) => req.user.id,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (req, res) => res.status(429).json({ error: "You can upload up to 10 profile photos per hour" }),
+});
 const PROFILE_FIELDS = "id, username, full_name, bio, avatar_url, role, warning_count, is_suspended, suspended_until, ai_daily_limit, created_at";
 
-function existingAvatarPath(url, userId) {
+function existingAvatarObject(url, userId) {
   if (!url) return null;
   try {
-    const path = new URL(url).pathname.split(`/storage/v1/object/public/${AVATAR_BUCKET}/`)[1];
-    const decoded = path && decodeURIComponent(path);
-    return decoded?.startsWith(`${userId}/`) ? decoded : null;
+    const pathname = new URL(url).pathname;
+    for (const bucket of [AVATAR_BUCKET, LEGACY_AVATAR_BUCKET]) {
+      const objectPath = pathname.split(`/storage/v1/object/public/${bucket}/`)[1];
+      const decodedPath = objectPath && decodeURIComponent(objectPath);
+      if (decodedPath?.startsWith(`${userId}/`)) return { bucket, path: decodedPath };
+    }
+    return null;
   } catch {
     return null;
   }
+}
+
+function isMissingAvatarBucket(error) {
+  return Number(error?.statusCode) === 404 ||
+    String(error?.message || "").toLowerCase().includes("bucket not found");
 }
 
 // Get my own profile
@@ -36,8 +51,8 @@ router.patch("/me", requireAuth, async (req, res) => {
   const updates = {};
   if (username !== undefined) {
     const cleanUsername = String(username).trim();
-    if (!/^[a-zA-Z0-9_]{3,30}$/.test(cleanUsername)) {
-      return res.status(400).json({ error: "Username must be 3 to 30 letters, numbers or underscores" });
+    if (!/^[A-Za-z0-9_]{3,20}$/.test(cleanUsername)) {
+      return res.status(400).json({ error: "Username must be 3 to 20 letters, numbers or underscores" });
     }
     updates.username = cleanUsername;
   }
@@ -67,41 +82,46 @@ router.patch("/me", requireAuth, async (req, res) => {
   res.json(data);
 });
 
-router.post("/me/avatar", requireAuth, (req, res, next) => {
+router.post("/me/avatar", requireAuth, avatarUploadLimiter, (req, res, next) => {
   avatarUpload.single("avatar")(req, res, (error) => {
     if (!error) return next();
-    if (error.code === "LIMIT_FILE_SIZE") return res.status(413).json({ error: "Avatar must be 5 MB or smaller" });
+    if (error.code === "LIMIT_FILE_SIZE") return res.status(413).json({ error: "Avatar must be 2 MB or smaller after resizing" });
     return res.status(400).json({ error: "Could not read the avatar file" });
   });
 }, async (req, res) => {
   if (!req.file) return res.status(400).json({ error: "Choose an avatar image first" });
-  const fileType = AVATAR_TYPES.get(req.file.mimetype);
-  if (!fileType || !fileType.matches(req.file.buffer)) {
+  const fileType = detectAvatarFileType(req.file.mimetype, req.file.buffer);
+  if (!fileType) {
     return res.status(400).json({ error: "Avatar must be a valid JPG, PNG or WEBP image" });
   }
 
-  const path = `${req.user.id}/${crypto.randomUUID()}.${fileType.ext}`;
-  const { error: uploadError } = await supabase.storage.from(AVATAR_BUCKET).upload(path, req.file.buffer, {
+  const objectPath = `${req.user.id}/${crypto.randomUUID()}.${fileType.ext}`;
+  const { error: uploadError } = await supabase.storage.from(AVATAR_BUCKET).upload(objectPath, req.file.buffer, {
     contentType: req.file.mimetype,
+    cacheControl: "3600",
     upsert: false,
   });
   if (uploadError) {
+    if (isMissingAvatarBucket(uploadError)) {
+      console.error("Create the public bucket 'avatars'");
+      return res.status(500).json({ error: "Avatar storage is not configured. Create the public bucket 'avatars' and try again." });
+    }
     console.error("Profile avatar upload failed");
-    return res.status(500).json({ error: "Avatar upload failed. Check the profile-avatars storage setup and try again." });
+    return res.status(500).json({ error: "Avatar upload failed. Please try again later." });
   }
 
-  const previousPath = existingAvatarPath(req.profile.avatar_url, req.user.id);
-  const avatar_url = supabase.storage.from(AVATAR_BUCKET).getPublicUrl(path).data.publicUrl;
+  const previousObject = existingAvatarObject(req.profile.avatar_url, req.user.id);
+  const avatar_url = supabase.storage.from(AVATAR_BUCKET).getPublicUrl(objectPath).data.publicUrl;
   const { data, error } = await supabase.from("profiles").update({ avatar_url }).eq("id", req.user.id).select(PROFILE_FIELDS).single();
   if (error) {
-    await supabase.storage.from(AVATAR_BUCKET).remove([path]);
+    await supabase.storage.from(AVATAR_BUCKET).remove([objectPath]);
     console.error("Profile avatar update failed");
     return res.status(500).json({ error: "Could not update profile avatar" });
   }
 
   let cleanupWarning = "";
-  if (previousPath) {
-    const { error: removeError } = await supabase.storage.from(AVATAR_BUCKET).remove([previousPath]);
+  if (previousObject) {
+    const { error: removeError } = await supabase.storage.from(previousObject.bucket).remove([previousObject.path]);
     if (removeError) {
       console.error("Previous profile avatar cleanup failed");
       cleanupWarning = "Your avatar was updated, but the previous image could not be removed.";
@@ -111,11 +131,11 @@ router.post("/me/avatar", requireAuth, (req, res, next) => {
 });
 
 router.delete("/me/avatar", requireAuth, async (req, res) => {
-  const path = existingAvatarPath(req.profile.avatar_url, req.user.id);
+  const previousObject = existingAvatarObject(req.profile.avatar_url, req.user.id);
   const { data, error } = await supabase.from("profiles").update({ avatar_url: null }).eq("id", req.user.id).select(PROFILE_FIELDS).single();
   if (error) return res.status(500).json({ error: "Could not remove profile avatar" });
-  if (path) {
-    const { error: removeError } = await supabase.storage.from(AVATAR_BUCKET).remove([path]);
+  if (previousObject) {
+    const { error: removeError } = await supabase.storage.from(previousObject.bucket).remove([previousObject.path]);
     if (removeError) {
       console.error("Profile avatar cleanup failed");
       return res.json({ profile: data, warning: "Your avatar was removed, but its stored image could not be deleted." });

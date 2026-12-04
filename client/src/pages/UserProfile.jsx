@@ -3,6 +3,7 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import { X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
+import Avatar from "../components/Avatar";
 import RouteCard from "../components/RouteCard";
 import UserCard from "../components/UserCard";
 import { EmptyState, LoadingState } from "../components/StatusMessage";
@@ -113,11 +114,13 @@ export default function UserProfile() {
   return (
     <div className="page user-profile-page">
       <header className="profile-header">
-        {data.avatar_url ? (
-          <img className="profile-avatar" src={data.avatar_url} alt={`${displayName}'s avatar`} />
-        ) : (
-          <span className="profile-avatar profile-avatar-fallback" aria-hidden="true">{displayName.slice(0, 1).toUpperCase()}</span>
-        )}
+        <Avatar
+          src={data.avatar_url}
+          name={displayName}
+          alt={`${displayName}'s avatar`}
+          className="profile-avatar"
+          fallbackClassName="profile-avatar profile-avatar-fallback"
+        />
         <div className="profile-heading-copy">
           <h1>{data.username}</h1>
           {data.full_name && <p className="profile-full-name">{data.full_name}</p>}

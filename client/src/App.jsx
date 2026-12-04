@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
-import { Routes, Route, useLocation, Navigate } from "react-router-dom";
+import { Routes, Route, useLocation, useNavigate, Navigate } from "react-router-dom";
 import Navbar from "./components/Navbar";
 import ProtectedRoute from "./components/ProtectedRoute";
 import AdminRoute from "./components/AdminRoute";
@@ -12,6 +12,8 @@ const Register = lazy(() => import("./pages/Register"));
 const Login = lazy(() => import("./pages/Login"));
 const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
+const AuthConfirmed = lazy(() => import("./pages/AuthConfirmed"));
+const Rules = lazy(() => import("./pages/Rules"));
 const Profile = lazy(() => import("./pages/Profile"));
 const RouteList = lazy(() => import("./pages/RouteList"));
 const RouteDetail = lazy(() => import("./pages/RouteDetail"));
@@ -20,6 +22,8 @@ const Saved = lazy(() => import("./pages/Saved"));
 const UserProfile = lazy(() => import("./pages/UserProfile"));
 const People = lazy(() => import("./pages/People"));
 const Settings = lazy(() => import("./pages/Settings"));
+const Notifications = lazy(() => import("./pages/Notifications"));
+const Locate = lazy(() => import("./pages/Locate"));
 
 const AdminLayout = lazy(() => import("./pages/admin/AdminLayout"));
 const AdminDashboard = lazy(() => import("./pages/admin/Dashboard"));
@@ -37,8 +41,12 @@ const titles = {
   "/login": "Log in",
   "/forgot-password": "Reset password",
   "/reset-password": "Choose a new password",
+  "/auth/confirmed": "Email confirmation",
+  "/rules": "Terms & Community Rules",
   "/profile": "My profile",
   "/settings": "Settings",
+  "/notifications": "Notifications",
+  "/locate": "Find a place",
   "/search": "Find a route",
   "/routes": "Routes",
   "/routes/new": "Post a route",
@@ -74,26 +82,62 @@ function PageTitle() {
   return null;
 }
 
+function AuthPolicyRedirect() {
+  const { authMessage } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!authMessage || location.pathname === "/login") return;
+    const from = `${location.pathname}${location.search}${location.hash}`;
+    navigate(`/login?redirect=${encodeURIComponent(from)}`, {
+      replace: true,
+      state: { from: location },
+    });
+  }, [authMessage, location, navigate]);
+
+  return null;
+}
+
 function HomeEntry() {
   const { isAdmin, loading } = useAuth();
+  const { state } = useLocation();
   if (loading) return <div className="page"><LoadingState>Loading account...</LoadingState></div>;
-  return isAdmin ? <Navigate to="/admin" replace /> : <Search />;
+  if (isAdmin) return <Navigate to="/admin" replace />;
+  return (
+    <>
+      {state?.accountDeleted && (
+        <div className="account-deleted-notice" role="status">
+          {state.signOutWarning
+            ? "Your account was deleted. Close this tab to clear the local sign-in state."
+            : "Your account has been deleted."}
+        </div>
+      )}
+      <Search />
+    </>
+  );
 }
 
 export default function App() {
+  const location = useLocation();
   return (
     <Navbar>
       <PageTitle />
+      <AuthPolicyRedirect />
       <main className="app-main">
         <Suspense fallback={<LoadingState>Loading page...</LoadingState>}>
         <Routes>
           <Route path="/" element={<HomeEntry />} />
           <Route path="/register" element={<Register />} />
-          <Route path="/login" element={<Login />} />
+          <Route path="/login" element={<Login key={location.key} />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/auth/confirmed" element={<AuthConfirmed />} />
+          <Route path="/rules" element={<Rules />} />
           <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
+          <Route path="/notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
+          <Route path="/locate" element={<ProtectedRoute><Locate /></ProtectedRoute>} />
           <Route path="/search" element={<Search />} />
           <Route path="/saved" element={<ProtectedRoute><Saved /></ProtectedRoute>} />
           <Route path="/routes" element={<RouteList />} />

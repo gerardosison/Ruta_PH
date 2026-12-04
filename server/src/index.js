@@ -13,6 +13,13 @@ import socialRoutes from "./routes/social.js";
 import adminRoutes from "./routes/admin.js";
 import notificationRoutes from "./routes/notifications.js";
 import settingsRoutes from "./routes/settings.js";
+import placesRoutes from "./routes/places.js";
+import accountRoutes from "./routes/account.js";
+import authRoutes from "./routes/auth.js";
+
+if (!process.env.NOMINATIM_CONTACT?.trim()) {
+  console.warn("NOMINATIM_CONTACT is missing; set a contact email or URL for Nominatim requests.");
+}
 
 const app = express();
 const oneMinute = 60 * 1000;
@@ -88,6 +95,9 @@ app.use("/api", socialRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/settings", settingsRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/places", placesRoutes);
+app.use("/api/account", accountRoutes);
+app.use("/api/auth", authRoutes);
 
 app.get("/api/transport-types", async (req, res) => {
   const { data, error } = await supabase

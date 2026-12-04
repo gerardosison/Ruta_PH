@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
+import Avatar from "./Avatar";
 
 export default function UserCard({
   user,
@@ -34,13 +35,13 @@ export default function UserCard({
   return (
     <article className="card user-card">
       <Link className="user-card-link" to={`/u/${encodeURIComponent(user.username)}`}>
-        {user.avatar_url ? (
-          <img className="user-avatar" src={user.avatar_url} alt={`${displayName}'s avatar`} />
-        ) : (
-          <span className="user-avatar user-avatar-fallback" aria-hidden="true">
-            {displayName.charAt(0).toUpperCase()}
-          </span>
-        )}
+        <Avatar
+          src={user.avatar_url}
+          name={displayName}
+          alt={`${displayName}'s avatar`}
+          className="user-avatar"
+          fallbackClassName="user-avatar user-avatar-fallback"
+        />
         <span className="user-card-details">
           <strong>{user.username}</strong>
           {user.full_name && <span className="user-card-full-name">{user.full_name}</span>}

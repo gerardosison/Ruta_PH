@@ -26,7 +26,7 @@ export default function RouteCard({ route: routeData }) {
         <span>₱{routeData.total_fare ?? "?"}</span>
         <i aria-hidden="true" />
         <span>{routeData.total_minutes ?? "?"} min</span>
-        {routeData.author?.username && <><i aria-hidden="true" /><span>by {routeData.author.username}</span></>}
+        {routeData.source === "community" && <><i aria-hidden="true" /><span>by {routeData.author?.username || "Deleted user"}</span></>}
       </div>
     </Link>
   );
