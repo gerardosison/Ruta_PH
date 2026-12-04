@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getRoadPath } from "../src/lib/roadpath.js";
+import { getRoadPath, snapRoadPath } from "../src/lib/roadpath.js";
 
 test("getRoadPath requests an encoded driving route and handles failures", async () => {
   const originalFetch = globalThis.fetch;
@@ -46,5 +46,43 @@ test("getRoadPath requests an encoded driving route and handles failures", async
     else process.env.OSRM_URL = originalOsrmUrl;
     if (originalContact === undefined) delete process.env.NOMINATIM_CONTACT;
     else process.env.NOMINATIM_CONTACT = originalContact;
+  }
+});
+
+test("snapRoadPath sends all waypoints in one queued OSRM request", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalOsrmUrl = process.env.OSRM_URL;
+  const calls = [];
+
+  process.env.OSRM_URL = "https://osrm.example.test";
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return {
+      ok: true,
+      json: async () => ({
+        code: "Ok",
+        routes: [{ geometry: "encoded", distance: 1250 }],
+      }),
+    };
+  };
+
+  try {
+    const result = await snapRoadPath([
+      { lat: 14.6, lng: 121 },
+      { lat: 14.61, lng: 121.01 },
+      { lat: 14.62, lng: 121.02 },
+    ]);
+
+    assert.deepEqual(result, { polyline: "encoded", distance_m: 1250 });
+    assert.equal(calls.length, 1);
+    assert.equal(
+      calls[0].url,
+      "https://osrm.example.test/route/v1/driving/121,14.6;121.01,14.61;121.02,14.62?overview=full&geometries=polyline"
+    );
+    assert.ok(calls[0].options.signal instanceof AbortSignal);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalOsrmUrl === undefined) delete process.env.OSRM_URL;
+    else process.env.OSRM_URL = originalOsrmUrl;
   }
 });

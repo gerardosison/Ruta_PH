@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { decodePolyline } from "../lib/polyline";
+import { getTypeColor } from "../lib/transportColors";
 
 const DEFAULT_PADDING = { top: 24, right: 24, bottom: 24, left: 24 };
 const DEFAULT_CENTER = [14.5995, 120.9842];
 const DEFAULT_ZOOM = 11;
 const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const EMPTY_SEGMENTS = [];
 
 function validPoint(point) {
   if (point?.lat == null || point?.lng == null) return null;
@@ -25,6 +27,19 @@ function markerIcon(letter) {
   });
 }
 
+function styleSegmentLayers(segmentLayers, activeSegmentId) {
+  const hasActiveSegment = activeSegmentId != null;
+  segmentLayers.forEach(({ id, casing, line, startMarker, endMarker }) => {
+    const active = hasActiveSegment && String(id) === String(activeSegmentId);
+    const dimmed = hasActiveSegment && !active;
+    casing.setStyle({ weight: active ? 12 : 9, opacity: dimmed ? 0.35 : 1 });
+    line?.setStyle({ weight: active ? 8 : 6, opacity: dimmed ? 0.3 : 1 });
+    startMarker?.setOpacity(dimmed ? 0.45 : 1);
+    endMarker?.setOpacity(dimmed ? 0.45 : 1);
+    if (active) line?.bringToFront();
+  });
+}
+
 export default function MapView({
   originPoint = null,
   destinationPoint = null,
@@ -38,10 +53,16 @@ export default function MapView({
   currentLocation = null,
   focusPoint = null,
   markerPoint = null,
+  segments = EMPTY_SEGMENTS,
+  activeSegmentId = null,
+  onSegmentClick,
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const layerGroupRef = useRef(null);
+  const segmentLayersRef = useRef([]);
+  const onSegmentClickRef = useRef(onSegmentClick);
+  const activeSegmentIdRef = useRef(activeSegmentId);
   const [tileError, setTileError] = useState(false);
 
   const originLat = originPoint?.lat;
@@ -56,6 +77,15 @@ export default function MapView({
   const { top, right, bottom, left } = padding;
   const editableOrigin = Boolean(editablePoints?.origin && onPointChange);
   const editableDestination = Boolean(editablePoints?.destination && onPointChange);
+
+  useEffect(() => {
+    onSegmentClickRef.current = onSegmentClick;
+  }, [onSegmentClick]);
+
+  useEffect(() => {
+    activeSegmentIdRef.current = activeSegmentId;
+    styleSegmentLayers(segmentLayersRef.current, activeSegmentId);
+  }, [activeSegmentId, segments]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -85,6 +115,7 @@ export default function MapView({
       map.remove();
       mapRef.current = null;
       layerGroupRef.current = null;
+      segmentLayersRef.current = [];
     };
   }, []);
 
@@ -94,10 +125,11 @@ export default function MapView({
     if (!map || !layerGroup) return;
 
     layerGroup.clearLayers();
+    segmentLayersRef.current = [];
     const bounds = L.latLngBounds([]);
     const routePoints = decodePolyline(polyline);
 
-    if (routePoints.length > 1) {
+    if (segments.length === 0 && routePoints.length > 1) {
       const rootStyles = getComputedStyle(document.documentElement);
       const casing = rootStyles.getPropertyValue("--map-route-casing").trim();
       const brand = rootStyles.getPropertyValue("--brand").trim();
@@ -119,6 +151,82 @@ export default function MapView({
       }));
       routePoints.forEach((point) => bounds.extend(point));
     }
+
+    const rootStyles = getComputedStyle(document.documentElement);
+    const casingColor = rootStyles.getPropertyValue("--map-route-casing").trim();
+    const validSegments = segments.flatMap((segment) => {
+      const points = decodePolyline(segment.polyline);
+      return points.length > 1 ? [{ segment, points }] : [];
+    });
+
+    const drawnSegments = validSegments.map(({ segment, points }) => {
+      const color = getTypeColor({ color: segment.color });
+      const lineOptions = {
+        lineCap: "round",
+        lineJoin: "round",
+        ...(segment.dotted ? { dashArray: "2 10" } : {}),
+      };
+      const casing = L.polyline(points, {
+        ...lineOptions,
+        color: casingColor,
+        weight: 9,
+        interactive: false,
+      }).addTo(layerGroup);
+      const segmentLayer = { id: segment.id, casing };
+      segmentLayersRef.current.push(segmentLayer);
+      bounds.extend(points);
+      return { segment, points, color, lineOptions, segmentLayer };
+    });
+
+    drawnSegments.forEach(({ segment, points, color, lineOptions, segmentLayer }) => {
+      const line = L.polyline(points, {
+        ...lineOptions,
+        color,
+        weight: 6,
+        interactive: true,
+      }).addTo(layerGroup);
+      line.bindTooltip(segment.label, {
+        sticky: true,
+        direction: "top",
+        className: "map-segment-tooltip",
+      });
+      line.on("click", (event) => {
+        L.DomEvent.stopPropagation(event.originalEvent);
+        onSegmentClickRef.current?.(segment.id);
+        line.openTooltip();
+      });
+      segmentLayer.line = line;
+
+      const start = points[0];
+      const startMarker = L.marker(start, {
+        zIndexOffset: 400,
+        title: `Step ${segment.order}: ${segment.label}`,
+        icon: L.divIcon({
+          className: "leaflet-div-icon map-segment-number-icon",
+          html: `<span class="map-segment-number" style="--segment-color:${color}">${segment.order}</span>`,
+          iconSize: [32, 32],
+          iconAnchor: [16, 16],
+        }),
+      }).addTo(layerGroup);
+      segmentLayer.startMarker = startMarker;
+    });
+
+    const lastSegment = drawnSegments[drawnSegments.length - 1];
+    if (lastSegment) {
+      const end = lastSegment.points[lastSegment.points.length - 1];
+      const endMarker = L.marker(end, {
+        zIndexOffset: 500,
+        title: "End of route",
+        icon: L.divIcon({
+          className: "leaflet-div-icon map-segment-finish-icon",
+          html: `<span class="map-segment-finish-flag" style="--segment-color:${getTypeColor({ color: lastSegment.segment.color })}" aria-hidden="true"></span>`,
+          iconSize: [30, 34],
+          iconAnchor: [8, 30],
+        }),
+      }).addTo(layerGroup);
+      lastSegment.segmentLayer.endMarker = endMarker;
+    }
+    styleSegmentLayers(segmentLayersRef.current, activeSegmentIdRef.current);
 
     const places = [
       ["origin", "A", validPoint({ lat: originLat, lng: originLng }), editableOrigin],
@@ -219,6 +327,7 @@ export default function MapView({
     onPointChange,
     pickMode,
     onMapClick,
+    segments,
   ]);
 
   useEffect(() => {

@@ -153,12 +153,22 @@ router.get("/:username", requireAuth, async (req, res) => {
     .single();
   if (!p) return res.status(404).json({ error: "User not found" });
 
-  const [{ count: followers }, { count: following }] = await Promise.all([
+  const [followersResult, followingResult, routesResult] = await Promise.all([
     supabase.from("follows").select("*", { count: "exact", head: true }).eq("following_id", p.id),
     supabase.from("follows").select("*", { count: "exact", head: true }).eq("follower_id", p.id),
+    supabase.from("routes").select("id", { count: "exact", head: true })
+      .eq("author_id", p.id).eq("is_hidden", false),
   ]);
+  if (followersResult.error || followingResult.error || routesResult.error) {
+    return res.status(500).json({ error: "Could not load profile statistics" });
+  }
 
-  res.json({ ...p, followers, following });
+  res.json({
+    ...p,
+    followers: followersResult.count || 0,
+    following: followingResult.count || 0,
+    route_count: routesResult.count || 0,
+  });
 });
 
 export default router;

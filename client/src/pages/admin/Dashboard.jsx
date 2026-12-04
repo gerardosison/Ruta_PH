@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
 import { EmptyState, LoadingState } from "../../components/StatusMessage";
 import { Flag, MessageSquare, Route, Star, Users } from "lucide-react";
@@ -33,9 +34,6 @@ export default function AdminDashboard() {
   if (result.error) return <p className="error" role="alert">{result.error}</p>;
 
   const { stats } = result;
-  const days = stats.ai_usage.last_7_days || [];
-  const maxDailyCount = Math.max(1, ...days.map((day) => day.count));
-
   return (
     <div>
       <div className="admin-stat-grid">
@@ -64,26 +62,9 @@ export default function AdminDashboard() {
           </p>
           <p>Errors (7 days): {stats.ai_usage.errors}</p>
           <p>Rate limited (7 days): {stats.ai_usage.rate_limited}</p>
+          <Link to="/admin/ai-usage">View details</Link>
         </section>
       </div>
-
-      <section className="card admin-panel">
-        <h2>AI requests, last 7 days</h2>
-        {days.length === 0 ? <EmptyState>No AI requests in the last 7 days.</EmptyState> : days.map((day) => (
-            <div className="admin-bar-row" key={day.date}>
-              <span>{day.date}</span>
-              <div className="admin-bar-track" role="img" aria-label={`${day.count} requests`}>
-                <div
-                  className="admin-bar"
-                  style={{
-                    width: `${(day.count / maxDailyCount) * 100}%`,
-                  }}
-                />
-              </div>
-              <strong>{day.count}</strong>
-            </div>
-          ))}
-      </section>
 
       <section className="card admin-panel">
         <h2>Top destinations</h2>

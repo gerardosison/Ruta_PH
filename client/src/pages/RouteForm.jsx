@@ -2,13 +2,32 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowDown, ArrowUp, Bus, Car, Footprints, Plus, Train, Trash2, Truck } from "lucide-react";
 import { api } from "../lib/api";
+import { decodePolyline, lengthMeters } from "../lib/polyline";
+import { getTypeColor, shouldSnapToRoads } from "../lib/transportColors";
+import LineEditor from "../components/LineEditor";
 import { LoadingState } from "../components/StatusMessage";
 import PageHeader from "../components/PageHeader";
 
 const blankStep = {
   transport_type_id: "", board_at: "", alight_at: "",
   fare: "", minutes: "", landmark: "", instructions: "",
+  line_points: null, line_polyline: null, line_snapped: null,
 };
+
+function lineSummary(step) {
+  const hasLine = Boolean(step.line_polyline || (Array.isArray(step.line_points) && step.line_points.length));
+  if (!hasLine) return null;
+
+  const editablePoints = Array.isArray(step.line_points) && step.line_points.length
+    ? step.line_points
+    : decodePolyline(step.line_polyline);
+  const geometry = step.line_polyline ? decodePolyline(step.line_polyline) : editablePoints;
+  return {
+    pointCount: editablePoints.length,
+    length: lengthMeters(geometry),
+    snapped: step.line_snapped === true,
+  };
+}
 
 function VehicleIcon({ name }) {
   const normalized = name.toLowerCase();
@@ -34,6 +53,7 @@ export default function RouteForm() {
   const [loading, setLoading] = useState(Boolean(sourceId));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [lineEditorIndex, setLineEditorIndex] = useState(null);
 
   useEffect(() => {
     api("/transport-types")
@@ -57,6 +77,9 @@ export default function RouteForm() {
           minutes: s.minutes ?? "",
           landmark: s.landmark ?? "",
           instructions: s.instructions ?? "",
+          line_points: fromId ? null : s.line_points ?? null,
+          line_polyline: fromId ? null : s.line_polyline ?? null,
+          line_snapped: fromId ? null : s.line_snapped ?? null,
         })));
       })
       .catch((e) => setError(e.message))
@@ -67,6 +90,33 @@ export default function RouteForm() {
   const setStep = (index, key, value) => setSteps((current) => current.map((step, stepIndex) => (stepIndex === index ? { ...step, [key]: value } : step)));
   const addStep = () => setSteps((current) => current.length < 15 ? [...current, { ...blankStep }] : current);
   const removeStep = (index) => setSteps((current) => current.length > 1 ? current.filter((_, stepIndex) => stepIndex !== index) : current);
+  const changeVehicle = (index, transportTypeId) => {
+    const previousStep = steps[index];
+    const previousType = types.find((type) => String(type.id) === String(previousStep.transport_type_id));
+    const nextType = types.find((type) => String(type.id) === String(transportTypeId));
+    const hasLine = Boolean(previousStep.line_polyline || previousStep.line_points?.length);
+    setSteps((current) => current.map((step, stepIndex) => (
+      stepIndex === index
+        ? {
+          ...step,
+          transport_type_id: transportTypeId,
+          _snapDefaultChanged: hasLine &&
+            shouldSnapToRoads(previousType) !== shouldSnapToRoads(nextType),
+        }
+        : step
+    )));
+  };
+  const saveStepLine = (index, lineFields) => {
+    setSteps((current) => current.map((step, stepIndex) => (
+      stepIndex === index
+        ? { ...step, ...lineFields, _snapDefaultChanged: false }
+        : step
+    )));
+    setLineEditorIndex(null);
+  };
+  const clearStepLine = (index) => {
+    saveStepLine(index, { line_points: null, line_polyline: null, line_snapped: null });
+  };
   const move = (index, direction) => setSteps((current) => {
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= current.length) return current;
@@ -80,7 +130,12 @@ export default function RouteForm() {
     setError("");
     setBusy(true);
     try {
-      const body = { ...form, steps, based_on_route_id: fromId || undefined };
+      const payloadSteps = steps.map((step) => {
+        const payloadStep = { ...step };
+        delete payloadStep._snapDefaultChanged;
+        return payloadStep;
+      });
+      const body = { ...form, steps: payloadSteps, based_on_route_id: fromId || undefined };
       const saved = id
         ? await api(`/routes/${id}`, { method: "PUT", body })
         : await api("/routes", { method: "POST", body });
@@ -115,13 +170,18 @@ export default function RouteForm() {
           <div className="route-step-list">
             {steps.map((step, index) => {
               const selectedType = types.find((type) => String(type.id) === String(step.transport_type_id));
+              const line = lineSummary(step);
               return (
                 <article className="step-edit" key={index}>
                   <header className="step-edit-header">
                     <span className="step-number">{index + 1}</span>
                     <label className="field step-vehicle-field" htmlFor={`step-${index}-vehicle`}>
                       <span>Vehicle</span>
-                      <span className="vehicle-select-wrap"><VehicleIcon name={selectedType?.name || "Bus"} /><select id={`step-${index}-vehicle`} value={step.transport_type_id} onChange={(event) => setStep(index, "transport_type_id", event.target.value)}><option value="">Choose vehicle</option>{types.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}</select></span>
+                      <span className="vehicle-select-wrap">
+                        <VehicleIcon name={selectedType?.name || "Bus"} />
+                        <select id={`step-${index}-vehicle`} value={step.transport_type_id} onChange={(event) => changeVehicle(index, event.target.value)}><option value="">Choose vehicle</option>{types.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}</select>
+                        <span className="vehicle-color-swatch" style={{ "--vehicle-line-color": getTypeColor(selectedType) }} aria-hidden="true" />
+                      </span>
                     </label>
                     <div className="step-toolbar">
                       <button type="button" className="step-icon-button" aria-label={`Move step ${index + 1} up`} title="Move up" disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp size={18} strokeWidth={1.75} aria-hidden="true" /></button>
@@ -129,6 +189,31 @@ export default function RouteForm() {
                       <button type="button" className="step-icon-button step-remove" aria-label={`Remove step ${index + 1}`} title="Remove step" disabled={steps.length === 1} onClick={() => removeStep(index)}><Trash2 size={18} strokeWidth={1.75} aria-hidden="true" /></button>
                     </div>
                   </header>
+                  <div className="step-line-controls">
+                    <button
+                      type="button"
+                      className="btn-secondary step-line-edit"
+                      disabled={!selectedType}
+                      onClick={() => setLineEditorIndex(index)}
+                    >
+                      {line ? "Edit line" : "Draw line"}
+                    </button>
+                    {line && (
+                      <div className="step-line-summary">
+                        <span className="step-line-status">
+                          Line: {line.pointCount} points, {(line.length / 1000).toFixed(1)} km{line.snapped ? ", snapped" : ", straight"}
+                        </span>
+                        <button type="button" className="btn-ghost step-line-remove" onClick={() => clearStepLine(index)}>
+                          Remove
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  {step._snapDefaultChanged && (
+                    <p className="step-line-note">
+                      This vehicle has a different snap-to-roads default; the saved line setting is unchanged.
+                    </p>
+                  )}
                   <div className="route-place-fields">
                     <label className="field" htmlFor={`step-${index}-board`}><span>Board at</span><input id={`step-${index}-board`} value={step.board_at} onChange={(event) => setStep(index, "board_at", event.target.value)} required /></label>
                     <label className="field" htmlFor={`step-${index}-alight`}><span>Get off at</span><input id={`step-${index}-alight`} value={step.alight_at} onChange={(event) => setStep(index, "alight_at", event.target.value)} required /></label>
@@ -151,6 +236,18 @@ export default function RouteForm() {
           <button className="btn" disabled={busy} aria-busy={busy}>{busy ? "Saving..." : "Save route"}</button>
         </div>
       </form>
+      {lineEditorIndex !== null && steps[lineEditorIndex] && (
+        <LineEditor
+          key={lineEditorIndex}
+          step={steps[lineEditorIndex]}
+          stepIndex={lineEditorIndex}
+          allSteps={steps}
+          transportType={types.find((type) => String(type.id) === String(steps[lineEditorIndex].transport_type_id))}
+          transportTypes={types}
+          onSave={(lineFields) => saveStepLine(lineEditorIndex, lineFields)}
+          onClose={() => setLineEditorIndex(null)}
+        />
+      )}
     </div>
   );
 }

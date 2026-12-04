@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import AuthBrand from "../components/AuthBrand";
 import PasswordField from "../components/PasswordField";
+import { api } from "../lib/api";
 import { isGmail } from "../lib/email";
 import { supabase } from "../lib/supabase";
 
@@ -43,13 +44,15 @@ export default function Login() {
     return () => clearTimeout(timer);
   }, [resendSeconds]);
 
+  // Returns an explicit destination (from a protected page or ?redirect=),
+  // or null when the user just opened the login page directly.
   function getRedirect() {
     const from = location.state?.from;
     const fromPath = typeof from === "string"
       ? safePath(from)
       : safePath(from?.pathname ? `${from.pathname}${from.search || ""}${from.hash || ""}` : null);
     const queryPath = safePath(new URLSearchParams(location.search).get("redirect"));
-    return fromPath || queryPath || "/";
+    return fromPath || queryPath || null;
   }
 
   async function submit(event) {
@@ -86,7 +89,19 @@ export default function Login() {
         setError("Confirm your email address before logging in.");
         return;
       }
-      nav(getRedirect(), { replace: true });
+
+      // An explicit destination always wins. Otherwise admins land on the
+      // dashboard once, right after login; everyone else goes to Explore.
+      let target = getRedirect();
+      if (!target) {
+        try {
+          const me = await api("/profiles/me");
+          target = me?.role === "admin" ? "/admin" : "/";
+        } catch {
+          target = "/"; // if the profile can't load, fall back to Explore
+        }
+      }
+      nav(target, { replace: true });
     } catch (loginError) {
       setError(loginErrorMessage(loginError));
     } finally {

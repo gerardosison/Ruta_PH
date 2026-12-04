@@ -45,7 +45,7 @@ function accountAuthError(error) {
 }
 
 export default function Settings() {
-  const { session, profile } = useAuth();
+  const { session, profile, isAdmin } = useAuth();
   const navigate = useNavigate();
   const [theme, setTheme] = useState(() => storedChoice("ruta-theme", ["light", "dark"], "dark"));
   const [fontSize, setFontSize] = useState(() => storedChoice("ruta-font-size", FONT_SIZES.map(([value]) => value), "default"));
@@ -250,6 +250,20 @@ export default function Settings() {
           <p>Route suggestions are guidance and may be inaccurate. Confirm fares, schedules, and conditions before traveling. Keep community contributions accurate and respectful, and report outdated or harmful content.</p>
           <p><Link to="/rules">Read the full Terms &amp; Conditions</Link></p>
         </section>
+
+        {isAdmin && (
+          <section className="card settings-section" aria-labelledby="admin-tools-heading">
+            <h2 id="admin-tools-heading">Admin tools</h2>
+            <div className="settings-admin-links">
+              <Link to="/admin">Dashboard</Link>
+              <Link to="/admin/reports">Reports</Link>
+              <Link to="/admin/content">Content</Link>
+              <Link to="/admin/users">Users</Link>
+              <Link to="/admin/ai-usage">AI usage</Link>
+              <Link to="/admin/transport-types">Transport types</Link>
+            </div>
+          </section>
+        )}
 
         <section className="card settings-section" aria-labelledby="notification-settings-heading">
           <h2 id="notification-settings-heading">Notifications</h2>

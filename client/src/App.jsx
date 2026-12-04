@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
-import { Routes, Route, useLocation, useNavigate, Navigate } from "react-router-dom";
+import { Routes, Route, useLocation, useNavigate } from "react-router-dom";
 import Navbar from "./components/Navbar";
 import ProtectedRoute from "./components/ProtectedRoute";
 import AdminRoute from "./components/AdminRoute";
@@ -100,10 +100,11 @@ function AuthPolicyRedirect() {
 }
 
 function HomeEntry() {
-  const { isAdmin, loading } = useAuth();
+  const { loading } = useAuth();
   const { state } = useLocation();
   if (loading) return <div className="page"><LoadingState>Loading account...</LoadingState></div>;
-  if (isAdmin) return <Navigate to="/admin" replace />;
+  // Admins are no longer redirected here, so they can open Explore.
+  // The admin landing page is handled once, right after login (see Login.jsx).
   return (
     <>
       {state?.accountDeleted && (

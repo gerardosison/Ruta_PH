@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { supabase } from "../supabaseClient.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
+import { isValidTransportColor } from "../lib/transportTypeValidation.js";
 
 const WARNING_SUSPENSION_THRESHOLD = 3;
 const WARNING_SUSPENSION_DAYS = 7;
@@ -234,6 +235,15 @@ router.get("/stats", async (req, res) => {
 });
 
 // ---------- Reports ----------
+router.get("/reports/count", async (_req, res) => {
+  try {
+    const count = await exactCount("reports", (query) => query.eq("status", "open"));
+    return res.json({ count });
+  } catch (error) {
+    return dbFailure(res, "Load open report count", error);
+  }
+});
+
 router.get("/reports", async (req, res) => {
   const status = req.query.status || "open";
   if (!["open", "resolved", "dismissed"].includes(status)) {
@@ -526,7 +536,7 @@ router.patch("/users/:id/ai-limit", async (req, res) => {
 router.get("/transport-types", async (req, res) => {
   const { data, error } = await supabase
     .from("transport_types")
-    .select("id, name, is_active")
+    .select("id, name, is_active, color, snap_to_roads")
     .order("name");
   if (error) return dbFailure(res, "Load transport types", error);
   res.json(data || []);
@@ -535,15 +545,25 @@ router.get("/transport-types", async (req, res) => {
 router.post("/transport-types", async (req, res) => {
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
   if (!name) return res.status(400).json({ error: "Name is required" });
+  if (req.body?.color !== undefined && !isValidTransportColor(req.body.color)) {
+    return res.status(400).json({ error: "color must be a #RRGGBB value" });
+  }
+  if (req.body?.snap_to_roads !== undefined && typeof req.body.snap_to_roads !== "boolean") {
+    return res.status(400).json({ error: "snap_to_roads must be true or false" });
+  }
 
   const { exists, error: checkError } = await transportNameExists(name);
   if (checkError) return dbFailure(res, "Check transport type name", checkError);
   if (exists) return res.status(409).json({ error: "Transport type name already exists" });
 
+  const newType = { name, is_active: true };
+  if (req.body?.color !== undefined) newType.color = req.body.color;
+  if (req.body?.snap_to_roads !== undefined) newType.snap_to_roads = req.body.snap_to_roads;
+
   const { data, error } = await supabase
     .from("transport_types")
-    .insert({ name, is_active: true })
-    .select("id, name, is_active")
+    .insert(newType)
+    .select("id, name, is_active, color, snap_to_roads")
     .single();
   if (error) {
     if (error.code === "23505") {
@@ -573,8 +593,22 @@ router.patch("/transport-types/:id", async (req, res) => {
     }
     updates.is_active = req.body.is_active;
   }
+  if (req.body?.color !== undefined) {
+    if (!isValidTransportColor(req.body.color)) {
+      return res.status(400).json({ error: "color must be a #RRGGBB value" });
+    }
+    updates.color = req.body.color;
+  }
+  if (req.body?.snap_to_roads !== undefined) {
+    if (typeof req.body.snap_to_roads !== "boolean") {
+      return res.status(400).json({ error: "snap_to_roads must be true or false" });
+    }
+    updates.snap_to_roads = req.body.snap_to_roads;
+  }
   if (Object.keys(updates).length === 0) {
-    return res.status(400).json({ error: "Provide name or is_active to update" });
+    return res.status(400).json({
+      error: "Provide name, is_active, color, or snap_to_roads to update",
+    });
   }
 
   const { data: current, error: currentError } = await supabase
@@ -597,7 +631,7 @@ router.patch("/transport-types/:id", async (req, res) => {
     .from("transport_types")
     .update(updates)
     .eq("id", id)
-    .select("id, name, is_active")
+    .select("id, name, is_active, color, snap_to_roads")
     .single();
   if (error) {
     if (error.code === "23505") {

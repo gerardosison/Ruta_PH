@@ -1,8 +1,7 @@
 import { supabase } from "../supabaseClient.js";
+import { queuedExternalRequest } from "./externalRequest.js";
 
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
-const REQUEST_INTERVAL_MS = 1100;
-const REQUEST_TIMEOUT_MS = 8000;
 const FAILURE_CACHE_MS = 60 * 60 * 1000;
 const PLACE_SEARCH_CACHE_MS = 24 * 60 * 60 * 1000;
 const REVERSE_CACHE_MS = 24 * 60 * 60 * 1000;
@@ -12,37 +11,7 @@ const placeSearchCache = new Map();
 const reverseCache = new Map();
 const pendingRequests = new Map();
 
-let nominatimQueue = Promise.resolve();
-let lastRequestAt = 0;
-
 const normalize = (text) => String(text || "").trim().toLowerCase().replace(/\s+/g, " ");
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-function queuedNominatimRequest(url) {
-  const request = nominatimQueue.then(async () => {
-    const delay = REQUEST_INTERVAL_MS - (Date.now() - lastRequestAt);
-    if (delay > 0) await wait(delay);
-    lastRequestAt = Date.now();
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-    const contact = process.env.NOMINATIM_CONTACT?.trim() || "contact not provided";
-    try {
-      return await fetch(url, {
-        headers: {
-          "User-Agent": `RutaPH/1.0 (${contact})`,
-          "Accept-Language": "en",
-        },
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timeout);
-    }
-  });
-
-  nominatimQueue = request.then(() => undefined, () => undefined);
-  return request;
-}
 
 async function lookupPlace(query, key) {
   try {
@@ -68,7 +37,9 @@ async function lookupPlace(query, key) {
       countrycodes: "ph",
       q: query,
     });
-    const response = await queuedNominatimRequest(`${NOMINATIM_URL}?${params}`);
+    const response = await queuedExternalRequest(`${NOMINATIM_URL}?${params}`, {
+      headers: { "Accept-Language": "en" },
+    });
     if (!response.ok) return null;
 
     const results = await response.json();
@@ -153,7 +124,9 @@ export async function searchPlaceCandidates(text) {
       countrycodes: "ph",
       q: query,
     });
-    const response = await queuedNominatimRequest(`${NOMINATIM_URL}?${params}`);
+    const response = await queuedExternalRequest(`${NOMINATIM_URL}?${params}`, {
+      headers: { "Accept-Language": "en" },
+    });
     if (!response.ok) return [];
 
     const results = await response.json();
@@ -240,7 +213,9 @@ export async function reverseGeocodePlace(lat, lng) {
       lon: String(roundedLng),
       zoom: "17",
     });
-    const response = await queuedNominatimRequest(`${REVERSE_NOMINATIM_URL}?${params}`);
+    const response = await queuedExternalRequest(`${REVERSE_NOMINATIM_URL}?${params}`, {
+      headers: { "Accept-Language": "en" },
+    });
     if (!response.ok) {
       reverseCache.set(key, { value: fallback, expiresAt: Date.now() + REVERSE_CACHE_MS });
       return fallback;

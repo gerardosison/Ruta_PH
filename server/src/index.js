@@ -16,6 +16,7 @@ import settingsRoutes from "./routes/settings.js";
 import placesRoutes from "./routes/places.js";
 import accountRoutes from "./routes/account.js";
 import authRoutes from "./routes/auth.js";
+import linesRoutes from "./routes/lines.js";
 
 if (!process.env.NOMINATIM_CONTACT?.trim()) {
   console.warn("NOMINATIM_CONTACT is missing; set a contact email or URL for Nominatim requests.");
@@ -69,7 +70,7 @@ app.use(
     limit: 20,
     standardHeaders: true,
     legacyHeaders: false,
-    skip: safeMethod,
+    skip: (req) => safeMethod(req) || (req.method === "POST" && req.path === "/lines/snap"),
     handler: rateLimitHandler("Too many write requests. Please try again later."),
   })
 );
@@ -98,11 +99,12 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/places", placesRoutes);
 app.use("/api/account", accountRoutes);
 app.use("/api/auth", authRoutes);
+app.use("/api/lines", linesRoutes);
 
 app.get("/api/transport-types", async (req, res) => {
   const { data, error } = await supabase
     .from("transport_types")
-    .select("id, name")
+    .select("id, name, color, snap_to_roads")
     .eq("is_active", true)
     .order("id");
   if (error) return res.status(500).json({ error: "Could not load transport types" });

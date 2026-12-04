@@ -51,6 +51,7 @@ export default function AdminReports() {
         body: { status: nextStatus, action },
       });
       setVersion((current) => current + 1);
+      window.dispatchEvent(new Event("ruta-admin-reports-updated"));
     } catch (error) {
       setActionError(error.message);
     } finally {

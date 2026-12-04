@@ -223,7 +223,7 @@ export default function Search() {
     setGuestPrompt(false);
   }
 
-  const route = result && {
+  const route = useMemo(() => result && ({
     id: result.route_id,
     source: "ai",
     title: result.title,
@@ -237,7 +237,7 @@ export default function Search() {
       ...step,
       transport_type: { name: step.vehicle },
     })),
-  };
+  }), [result]);
 
   const mapPolyline = result?.polyline ||
     (resolvedPath && resolvedPath.routeId === result?.route_id

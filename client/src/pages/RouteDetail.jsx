@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -8,6 +8,7 @@ import MapView from "../components/MapView";
 import RouteResult from "../components/RouteResult";
 import Feedback from "../components/Feedback";
 import { EmptyState } from "../components/StatusMessage";
+import { buildRouteSegments } from "../lib/routeSegments";
 
 const DESKTOP_PADDING = { top: 24, right: 24, bottom: 24, left: 430 };
 const COMPACT_PADDING = { top: 24, right: 24, bottom: 24, left: 24 };
@@ -25,10 +26,20 @@ export default function RouteDetail() {
   const [resolvedPath, setResolvedPath] = useState(null);
   const [lightboxPhoto, setLightboxPhoto] = useState(null);
   const [sheetState, setSheetState] = useState("half");
+  const [hoveredSegmentId, setHoveredSegmentId] = useState(null);
+  const [focusedSegmentId, setFocusedSegmentId] = useState(null);
+  const [selectedSegmentId, setSelectedSegmentId] = useState(null);
   const [desktopMap, setDesktopMap] = useState(() =>
     window.matchMedia("(min-width: 900px)").matches
   );
 
+  const segments = useMemo(() => buildRouteSegments(route), [route]);
+  const candidateActiveSegmentId = hoveredSegmentId ?? focusedSegmentId ?? selectedSegmentId;
+  const activeSegmentId = segments.some(
+    (segment) => String(segment.id) === String(candidateActiveSegmentId)
+  )
+    ? candidateActiveSegmentId
+    : null;
   const load = () => setVersion((current) => current + 1);
 
   useEffect(() => {
@@ -104,6 +115,17 @@ export default function RouteDetail() {
   }
 
   const onPathResolved = useCallback((path) => setResolvedPath(path), []);
+  const handleSegmentHover = useCallback((segmentId, source) => {
+    if (source === "focus") setFocusedSegmentId(segmentId);
+    else setHoveredSegmentId(segmentId);
+  }, []);
+  const selectSegment = useCallback((segmentId) => {
+    setSelectedSegmentId(segmentId);
+    const step = document.getElementById(`route-step-${segmentId}`);
+    if (!step) return;
+    step.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    step.focus({ preventScroll: true });
+  }, []);
   const mapPolyline = route?.polyline || (
     resolvedPath && resolvedPath.routeId === route?.id ? resolvedPath.polyline : null
   );
@@ -117,6 +139,9 @@ export default function RouteDetail() {
         : resolvedPath?.destination || null}
       polyline={mapPolyline || undefined}
       padding={desktopMap ? DESKTOP_PADDING : COMPACT_PADDING}
+      segments={segments}
+      activeSegmentId={activeSegmentId}
+      onSegmentClick={selectSegment}
     />
   );
 
@@ -147,6 +172,9 @@ export default function RouteDetail() {
           canEdit={Boolean(canEdit)}
           onDelete={removeRoute}
           onPathResolved={onPathResolved}
+          activeSegmentId={activeSegmentId}
+          onSegmentHover={handleSegmentHover}
+          onSegmentSelect={selectSegment}
         />
         {route.author?.username ? (
           <p className="route-author">Posted by <Link to={profile ? `/u/${encodeURIComponent(route.author.username)}` : `/login?redirect=${encodeURIComponent(`/u/${route.author.username}`)}`}>{route.author.username}</Link></p>

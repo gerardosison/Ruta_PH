@@ -5,6 +5,7 @@ import { supabase } from "../supabaseClient.js";
 import { requireAuth } from "../middleware/auth.js";
 import { geocodePlace } from "../lib/geocode.js";
 import { getRoadPath } from "../lib/roadpath.js";
+import { cleanStepLine } from "../lib/lineValidation.js";
 import { validateUuidParam } from "../middleware/validateUuidParam.js";
 
 const router = Router();
@@ -27,6 +28,9 @@ function cleanSteps(steps) {
   }
   const out = [];
   for (const [i, s] of steps.entries()) {
+    if (!s || typeof s !== "object" || Array.isArray(s)) {
+      return { error: `Step ${i + 1} is invalid` };
+    }
     const board = String(s.board_at || "").trim();
     const alight = String(s.alight_at || "").trim();
     if (!board || !alight) return { error: `Step ${i + 1} needs a boarding and an alighting place` };
@@ -40,6 +44,8 @@ function cleanSteps(steps) {
     if (minutes !== null && (!Number.isFinite(minutes) || minutes < 0 || minutes > 1440)) {
       return { error: `Step ${i + 1} has an invalid time` };
     }
+    const line = cleanStepLine(s, i + 1);
+    if (line.error) return line;
     out.push({
       step_order: i + 1,
       transport_type_id: s.transport_type_id ? Number(s.transport_type_id) : null,
@@ -51,6 +57,7 @@ function cleanSteps(steps) {
       instructions: String(s.instructions || "").trim() || null,
       source: "user",
       confidence: null,
+      ...line,
     });
   }
   return { steps: out };
@@ -241,7 +248,7 @@ router.get("/:id", async (req, res) => {
   const { data, error } = await supabase
     .from("routes")
     .select(
-      "*, author:profiles!routes_author_id_fkey(username, avatar_url), route_steps(*, transport_type:transport_types(name)), route_photos(*)"
+      "*, author:profiles!routes_author_id_fkey(username, avatar_url), route_steps(*, transport_type:transport_types(name, color, snap_to_roads)), route_photos(*)"
     )
     .eq("id", req.params.id)
     .single();

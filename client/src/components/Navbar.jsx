@@ -5,6 +5,7 @@ import {
   Bookmark,
   BookOpen,
   ChevronDown,
+  FileText,
   FileWarning,
   LayoutDashboard,
   LocateFixed,
@@ -16,40 +17,79 @@ import {
   Plus,
   Route,
   Settings,
+  ShieldCheck,
   Truck,
   UserPlus,
   Users,
   X,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { api } from "../lib/api";
 import NotificationMenu from "./NotificationMenu";
 import Avatar from "./Avatar";
 import BrandLogo from "./BrandLogo";
 import ConfirmDialog from "./ConfirmDialog";
 
 const iconProps = { size: 18, strokeWidth: 1.75, "aria-hidden": true };
+const primaryLinks = [
+  { to: "/", label: "Explore", Icon: Map, end: true, sidebar: true, more: true, mobileTab: true },
+  { to: "/routes", label: "Routes", Icon: Route, sidebar: true, more: true, mobileTab: true },
+  { to: "/saved", label: "Saved", Icon: Bookmark, requiresSession: true, sidebar: true, more: true },
+  { to: "/people", label: "People", Icon: Users, requiresSession: true, sidebar: true, more: true },
+];
+const toolLinks = [
+  { to: "/locate", label: "Find a place", Icon: LocateFixed, sidebar: true, more: true },
+];
+const footerLinks = [
+  { to: "/settings", label: "Settings", Icon: Settings, sidebar: true, more: true },
+  { to: "/rules", label: "Rules & Conditions", Icon: BookOpen, sidebar: true, more: true },
+];
+const mobileMoreLinks = [
+  ...primaryLinks.filter((item) => item.more && item.requiresSession),
+  ...toolLinks.filter((item) => item.more),
+  ...footerLinks.filter((item) => item.more),
+];
 const adminLinks = [
   { to: "/admin", label: "Dashboard", Icon: LayoutDashboard, end: true },
   { to: "/admin/reports", label: "Reports", Icon: FileWarning },
-  { to: "/admin/content", label: "Content", Icon: Route },
+  { to: "/admin/content", label: "Content", Icon: FileText },
   { to: "/admin/users", label: "Users", Icon: Users },
-  { to: "/admin/transport-types", label: "Transport types", Icon: Truck },
   { to: "/admin/ai-usage", label: "AI usage", Icon: Activity },
-  { to: "/settings", label: "Admin settings", Icon: Settings },
+  { to: "/admin/transport-types", label: "Transport types", Icon: Truck },
 ];
 
-function NavItem({ to, label, Icon, onClick, end = false, className = "", collapsed = false }) {
+function NavItem({
+  to,
+  label,
+  Icon,
+  onClick,
+  end = false,
+  className = "",
+  collapsed = false,
+  badge,
+  badgeError = false,
+}) {
+  const title = collapsed
+    ? badgeError ? `${label}: count unavailable` : badge != null ? `${label}: ${badge} open reports` : label
+    : undefined;
+  const accessibleLabel = badgeError
+    ? `${label}, open report count unavailable`
+    : badge != null
+      ? `${label}, ${badge} open reports`
+      : label;
   return (
     <NavLink
       to={to}
       end={end}
-      title={collapsed ? label : undefined}
-      aria-label={label}
+      title={title}
+      aria-label={accessibleLabel}
       className={({ isActive }) => `sidebar-link${isActive ? " active" : ""}${className ? ` ${className}` : ""}`}
       onClick={onClick}
     >
       <Icon {...iconProps} />
       <span className="sidebar-label">{label}</span>
+      {badgeError && <span className="sidebar-nav-count sidebar-nav-count-error" aria-label="Could not load open reports count">!</span>}
+      {badge != null && !badgeError && <span className="sidebar-nav-count" aria-label={`${badge} open reports`}>{badge > 99 ? "99+" : badge}</span>}
     </NavLink>
   );
 }
@@ -65,17 +105,24 @@ function AccountAvatar({ profile, mobile = false }) {
   );
 }
 
-function MoreItem({ to, label, Icon, onClick, end = false }) {
+function MoreItem({ to, label, Icon, onClick, end = false, badge, badgeError = false }) {
+  const accessibleLabel = badgeError
+    ? `${label}, open report count unavailable`
+    : badge != null
+      ? `${label}, ${badge} open reports`
+      : label;
   return (
     <NavLink
       to={to}
       end={end}
       className={({ isActive }) => `more-sheet-link${isActive ? " active" : ""}`}
-      aria-label={label}
+      aria-label={accessibleLabel}
       onClick={onClick}
     >
       <Icon {...iconProps} />
       <span>{label}</span>
+      {badgeError && <span className="more-nav-count more-nav-count-error" aria-label="Could not load open reports count">!</span>}
+      {badge != null && !badgeError && <span className="more-nav-count" aria-label={`${badge} open reports`}>{badge > 99 ? "99+" : badge}</span>}
     </NavLink>
   );
 }
@@ -87,7 +134,7 @@ function isTextEntryFocused() {
 }
 
 export default function Navbar({ children }) {
-  const { session, profile, isAdmin, logout } = useAuth();
+  const { session, profile, isAdmin, loading: authLoading, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(() => {
@@ -105,9 +152,16 @@ export default function Navbar({ children }) {
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [logoutError, setLogoutError] = useState("");
-  const [desktopAdminOpen, setDesktopAdminOpen] = useState(true);
-  const [mobileAdminOpen, setMobileAdminOpen] = useState(false);
-  const sidebarRef = useRef(null);
+  const [desktopAdminState, setDesktopAdminState] = useState(() => ({
+    pathname: location.pathname,
+    open: location.pathname.startsWith("/admin"),
+  }));
+  const [mobileAdminState, setMobileAdminState] = useState(() => ({
+    pathname: location.pathname,
+    open: location.pathname.startsWith("/admin"),
+  }));
+  const [openReports, setOpenReports] = useState({ count: null, error: "" });
+  const sidebarNavRef = useRef(null);
   const moreSheetRef = useRef(null);
   const moreButtonRef = useRef(null);
   const moreCloseRef = useRef(null);
@@ -115,6 +169,17 @@ export default function Navbar({ children }) {
   const wasMoreOpenRef = useRef(false);
   const restoreMoreFocusRef = useRef(true);
   const username = profile?.username || "User";
+  const isAdminRoute = location.pathname.startsWith("/admin");
+  const showAdmin = !authLoading && isAdmin;
+  const desktopAdminOpen = desktopAdminState.pathname === location.pathname
+    ? desktopAdminState.open
+    : isAdminRoute;
+  const mobileAdminOpen = mobileAdminState.pathname === location.pathname
+    ? mobileAdminState.open
+    : isAdminRoute;
+  const reportBadge = openReports.error ? undefined : openReports.count;
+  const ownProfilePath = username !== "User" && location.pathname === `/u/${encodeURIComponent(username)}`;
+  const profileActive = location.pathname === "/profile" || ownProfilePath;
   const isMapPage = location.pathname === "/" ||
     location.pathname === "/search" ||
     location.pathname === "/locate" ||
@@ -129,6 +194,38 @@ export default function Navbar({ children }) {
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
+
+  // Always start the sidebar list from the top after navigating, so Explore
+  // (and the Admin group) are never left scrolled out of view.
+  useEffect(() => {
+    sidebarNavRef.current?.scrollTo?.({ top: 0 });
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (authLoading || !isAdmin) return undefined;
+    let cancelled = false;
+    const loadOpenReports = () => {
+      api("/admin/reports/count")
+        .then((stats) => {
+          if (!cancelled) setOpenReports({ count: stats.count ?? 0, error: "" });
+        })
+        .catch((error) => {
+          if (!cancelled) setOpenReports({ count: null, error: error.message });
+        });
+    };
+    Promise.resolve().then(loadOpenReports);
+
+    const refresh = () => {
+      if (document.visibilityState === "visible") loadOpenReports();
+    };
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("ruta-admin-reports-updated", loadOpenReports);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("ruta-admin-reports-updated", loadOpenReports);
+    };
+  }, [authLoading, isAdmin]);
 
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -255,16 +352,34 @@ export default function Navbar({ children }) {
     setMoreOpen((open) => !open);
   }
 
+  function toggleDesktopAdmin() {
+    setDesktopAdminState({ pathname: location.pathname, open: !desktopAdminOpen });
+  }
+
+  function toggleMobileAdmin() {
+    setMobileAdminState({ pathname: location.pathname, open: !mobileAdminOpen });
+  }
+
   function renderAdminLinks(onClick) {
     return adminLinks.map(({ to, label, Icon, end }) => (
-      <NavItem key={to} to={to} label={label} Icon={Icon} end={end} onClick={onClick} collapsed={collapsed} />
+      <NavItem
+        key={to}
+        to={to}
+        label={label}
+        Icon={Icon}
+        end={end}
+        onClick={onClick}
+        collapsed={collapsed}
+        badge={to === "/admin/reports" ? reportBadge : undefined}
+        badgeError={to === "/admin/reports" && Boolean(openReports.error)}
+      />
     ));
   }
 
   return (
     <div className={`app-shell${collapsed ? " sidebar-collapsed" : ""}${mobile ? " app-mobile" : ""}${keyboardOpen ? " keyboard-open" : ""}`}>
       {moreOpen && <div className="mobile-more-backdrop" aria-hidden="true" />}
-      <aside id="app-sidebar" ref={sidebarRef} className="app-sidebar" aria-label="Main navigation">
+      <aside id="app-sidebar" className="app-sidebar" aria-label="Sidebar navigation">
         <div className="sidebar-brand-row">
           <Link
             to="/"
@@ -282,7 +397,7 @@ export default function Navbar({ children }) {
 
             <span className="sidebar-brand-copy">
               <strong>Ruta PH</strong>
-              <small>Commute smarter, together.</small>
+              <small>Commute smarter.</small>
             </span>
           </Link>
           {!collapsed && (
@@ -299,13 +414,36 @@ export default function Navbar({ children }) {
           )}
         </div>
 
-        <nav className="sidebar-navigation" aria-label="Primary navigation">
+        <nav ref={sidebarNavRef} className="sidebar-navigation" aria-label="Primary navigation">
+          {/* Admin group: first item in the sidebar (admins only) */}
+          {showAdmin && (
+            <section className="sidebar-nav-group sidebar-admin-group">
+              <button
+                type="button"
+                className={`sidebar-group-toggle${isAdminRoute ? " active" : ""}`}
+                title={collapsed ? "Admin navigation" : undefined}
+                aria-label={desktopAdminOpen ? "Collapse Admin navigation" : "Expand Admin navigation"}
+                aria-expanded={desktopAdminOpen}
+                aria-controls="desktop-admin-links"
+                onClick={toggleDesktopAdmin}
+              >
+                <ShieldCheck {...iconProps} />
+                <span className="sidebar-group-label">Admin</span>
+                <ChevronDown {...iconProps} className={desktopAdminOpen ? "group-chevron open" : "group-chevron"} />
+              </button>
+              {desktopAdminOpen && (
+                <div className="sidebar-admin-links" id="desktop-admin-links">
+                  {renderAdminLinks()}
+                </div>
+              )}
+            </section>
+          )}
+
           <div className="sidebar-primary-group">
-            <NavItem to="/" label="Explore" Icon={Map} end collapsed={collapsed} />
-            <NavItem to="/routes" label="Routes" Icon={Route} collapsed={collapsed} />
-            {session && <NavItem to="/saved" label="Saved" Icon={Bookmark} collapsed={collapsed} />}
+            {primaryLinks.filter((item) => item.sidebar && (!item.requiresSession || session)).map(({ to, label, Icon, end }) => (
+              <NavItem key={to} to={to} label={label} Icon={Icon} end={end} collapsed={collapsed} />
+            ))}
             {session && <NotificationMenu collapsed={collapsed} active={!mobile} />}
-            {session && <NavItem to="/people" label="People" Icon={Users} collapsed={collapsed} />}
           </div>
 
           {session && (
@@ -317,31 +455,10 @@ export default function Navbar({ children }) {
 
           <div className="sidebar-nav-group">
             <span className="sidebar-group-label">Tools</span>
-            <NavItem to="/locate" label="Find a place" Icon={LocateFixed} collapsed={collapsed} />
+            {toolLinks.filter((item) => item.sidebar).map(({ to, label, Icon, end }) => (
+              <NavItem key={to} to={to} label={label} Icon={Icon} end={end} collapsed={collapsed} />
+            ))}
           </div>
-
-          {isAdmin && (
-            <section className="sidebar-nav-group sidebar-admin-group">
-              <button
-                type="button"
-                className="sidebar-group-toggle"
-                title={collapsed ? "Admin navigation" : undefined}
-                aria-label={desktopAdminOpen ? "Collapse Admin navigation" : "Expand Admin navigation"}
-                aria-expanded={desktopAdminOpen}
-                aria-controls="desktop-admin-links"
-                onClick={() => setDesktopAdminOpen((open) => !open)}
-              >
-                <LayoutDashboard {...iconProps} />
-                <span className="sidebar-group-label">Admin</span>
-                <ChevronDown {...iconProps} className={desktopAdminOpen ? "group-chevron open" : "group-chevron"} />
-              </button>
-              {desktopAdminOpen && (
-                <div className="sidebar-admin-links" id="desktop-admin-links">
-                  {renderAdminLinks()}
-                </div>
-              )}
-            </section>
-          )}
         </nav>
 
         <footer className="sidebar-footer">
@@ -349,9 +466,10 @@ export default function Navbar({ children }) {
             <>
               <Link
                 to="/profile"
-                className="sidebar-user-card"
+                className={`sidebar-user-card${profileActive ? " active" : ""}`}
                 title={collapsed ? `Profile: ${username}` : undefined}
                 aria-label={`View profile for ${username}`}
+                aria-current={profileActive ? "page" : undefined}
               >
                 <AccountAvatar profile={profile} />
                 <span className="sidebar-account-copy">
@@ -359,8 +477,9 @@ export default function Navbar({ children }) {
                   <small>View profile</small>
                 </span>
               </Link>
-              <NavItem to="/settings" label="Settings" Icon={Settings} collapsed={collapsed} />
-              <NavItem to="/rules" label="Rules & Conditions" Icon={BookOpen} collapsed={collapsed} />
+              {footerLinks.filter((item) => item.sidebar).map(({ to, label, Icon, end }) => (
+                <NavItem key={to} to={to} label={label} Icon={Icon} end={end} collapsed={collapsed} />
+              ))}
               <button type="button" className="sidebar-link sidebar-logout" aria-label="Log out" title={collapsed ? "Log out" : undefined} onClick={requestLogout}>
                 <LogOut {...iconProps} />
                 <span className="sidebar-label">Log out</span>
@@ -377,18 +496,19 @@ export default function Navbar({ children }) {
 
       <div className={`app-content${isMapPage ? " app-content-map" : ""}`}>{children}</div>
 
-      <nav className="mobile-tab-bar" aria-label="Main navigation">
-        <NavLink to="/" end className={({ isActive }) => `mobile-tab-item${isActive ? " active" : ""}`} aria-label="Explore" title="Explore">
-          <Map {...iconProps} /><span>Explore</span>
-        </NavLink>
-        <NavLink to="/routes" className={({ isActive }) => `mobile-tab-item${isActive ? " active" : ""}`} aria-label="Routes" title="Routes">
-          <Route {...iconProps} /><span>Routes</span>
-        </NavLink>
-        <NavLink to="/routes/new" className={({ isActive }) => `mobile-tab-item mobile-tab-post${isActive ? " active" : ""}`} aria-label="Post a route" title="Post a route">
-          <span className="mobile-tab-post-icon"><Plus size={23} strokeWidth={2} aria-hidden="true" /></span>
-          <span>Post</span>
-        </NavLink>
-        <NotificationMenu key={session?.user?.id || "signed-out"} mobile active={Boolean(session && mobile)} />
+      <nav className={`mobile-tab-bar${session ? "" : " guest"}`} aria-label="Mobile primary navigation">
+        {primaryLinks.filter((item) => item.mobileTab).map(({ to, label, Icon, end }) => (
+          <NavLink key={to} to={to} end={end} className={({ isActive }) => `mobile-tab-item${isActive ? " active" : ""}`} aria-label={label} title={label}>
+            <Icon {...iconProps} /><span>{label}</span>
+          </NavLink>
+        ))}
+        {session && (
+          <NavLink to="/routes/new" className={({ isActive }) => `mobile-tab-item mobile-tab-post${isActive ? " active" : ""}`} aria-label="Post a route" title="Post a route">
+            <span className="mobile-tab-post-icon"><Plus size={23} strokeWidth={2} aria-hidden="true" /></span>
+            <span>Post</span>
+          </NavLink>
+        )}
+        {session && <NotificationMenu key={session.user?.id || "signed-in"} mobile active={mobile} />}
         <button
           ref={moreButtonRef}
           type="button"
@@ -424,38 +544,51 @@ export default function Navbar({ children }) {
           </header>
           {session ? (
             <>
-              <Link to="/profile" className="mobile-more-user-card" onClick={() => closeMore()}>
+              <Link
+                to="/profile"
+                className={`mobile-more-user-card${profileActive ? " active" : ""}`}
+                aria-current={profileActive ? "page" : undefined}
+                onClick={() => closeMore()}
+              >
                 <AccountAvatar profile={profile} mobile />
                 <span><strong>{username}</strong><small>View profile</small></span>
               </Link>
               <nav className="mobile-more-links" aria-label="More destinations">
-                <MoreItem to="/saved" label="Saved" Icon={Bookmark} onClick={() => closeMore()} />
-                <MoreItem to="/people" label="People" Icon={Users} onClick={() => closeMore()} />
-                <MoreItem to="/locate" label="Find a place" Icon={LocateFixed} onClick={() => closeMore()} />
-                <MoreItem to="/settings" label="Settings" Icon={Settings} onClick={() => closeMore()} />
-                <MoreItem to="/rules" label="Rules & Conditions" Icon={BookOpen} onClick={() => closeMore()} />
-                {isAdmin && (
+                {/* Admin group: first item in the More sheet (admins only) */}
+                {showAdmin && (
                   <section className="more-admin-group">
                     <button
                       type="button"
                       className="more-sheet-link more-admin-toggle"
                       aria-expanded={mobileAdminOpen}
                       aria-controls="mobile-admin-links"
-                      onClick={() => setMobileAdminOpen((open) => !open)}
+                      onClick={toggleMobileAdmin}
                     >
-                      <LayoutDashboard {...iconProps} />
+                      <ShieldCheck {...iconProps} />
                       <span>Admin</span>
                       <ChevronDown {...iconProps} className={mobileAdminOpen ? "group-chevron open" : "group-chevron"} />
                     </button>
                     {mobileAdminOpen && (
                       <div className="more-admin-links" id="mobile-admin-links">
                         {adminLinks.map(({ to, label, Icon, end }) => (
-                          <MoreItem key={to} to={to} label={label} Icon={Icon} end={end} onClick={() => closeMore()} />
+                          <MoreItem
+                            key={to}
+                            to={to}
+                            label={label}
+                            Icon={Icon}
+                            end={end}
+                            onClick={() => closeMore()}
+                            badge={to === "/admin/reports" ? reportBadge : undefined}
+                            badgeError={to === "/admin/reports" && Boolean(openReports.error)}
+                          />
                         ))}
                       </div>
                     )}
                   </section>
                 )}
+                {mobileMoreLinks.map(({ to, label, Icon, end }) => (
+                  <MoreItem key={to} to={to} label={label} Icon={Icon} end={end} onClick={() => closeMore()} />
+                ))}
               </nav>
               <button type="button" className="more-sheet-link more-sheet-logout" onClick={(event) => requestLogout(event, true)}>
                 <LogOut {...iconProps} /><span>Log out</span>
@@ -464,9 +597,12 @@ export default function Navbar({ children }) {
           ) : (
             <>
               <nav className="mobile-more-links" aria-label="More destinations">
-                <MoreItem to="/" label="Explore" Icon={Map} end onClick={() => closeMore()} />
-                <MoreItem to="/routes" label="Routes" Icon={Route} onClick={() => closeMore()} />
-                <MoreItem to="/locate" label="Find a place" Icon={LocateFixed} onClick={() => closeMore()} />
+                {primaryLinks.filter((item) => !item.requiresSession && item.more).map(({ to, label, Icon, end }) => (
+                  <MoreItem key={to} to={to} label={label} Icon={Icon} end={end} onClick={() => closeMore()} />
+                ))}
+                {toolLinks.filter((item) => item.more).map(({ to, label, Icon, end }) => (
+                  <MoreItem key={to} to={to} label={label} Icon={Icon} end={end} onClick={() => closeMore()} />
+                ))}
               </nav>
               <div className="mobile-more-guest-actions">
                 <Link to="/login" className="btn btn-secondary" onClick={() => closeMore()}><LogIn {...iconProps} /> Log in</Link>

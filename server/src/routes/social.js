@@ -58,11 +58,31 @@ async function addProfileCounts(profiles) {
   );
 }
 
+async function addFollowerCounts(profiles) {
+  return Promise.all(
+    profiles.map(async (profile) => {
+      const { count, error } = await supabase
+        .from("follows")
+        .select("follower_id", { count: "exact", head: true })
+        .eq("following_id", profile.id);
+      if (error) throw error;
+
+      return {
+        username: profile.username,
+        full_name: profile.full_name,
+        avatar_url: profile.avatar_url,
+        bio: profile.bio,
+        followers: count || 0,
+      };
+    })
+  );
+}
+
 async function profilesForIds(ids) {
   if (!ids.length) return { data: [], error: null };
   return supabase
     .from("profiles")
-    .select("id, username, full_name, avatar_url")
+    .select("id, username, full_name, avatar_url, bio")
     .in("id", ids);
 }
 
@@ -209,7 +229,11 @@ router.get("/me/following-profiles", requireAuth, async (req, res) => {
   if (error) return res.status(500).json({ error: "Could not load followed commuters" });
 
   const profilesById = new Map((data || []).map((profile) => [profile.id, profile]));
-  return res.json(ids.map((id) => profilesById.get(id)).filter(Boolean));
+  try {
+    return res.json(await addFollowerCounts(ids.map((id) => profilesById.get(id)).filter(Boolean)));
+  } catch {
+    return res.status(500).json({ error: "Could not load followed commuters" });
+  }
 });
 
 // ---------- Saved routes ----------
@@ -292,13 +316,11 @@ router.get("/profiles/:username/followers", requireAuth, async (req, res) => {
     (follows || []).map((follow) => follow.follower_id)
   );
   if (error) return res.status(500).json({ error: "Could not load followers" });
-  res.json(
-    (data || []).map(({ username, full_name, avatar_url }) => ({
-      username,
-      full_name,
-      avatar_url,
-    }))
-  );
+  try {
+    res.json(await addFollowerCounts(data || []));
+  } catch {
+    res.status(500).json({ error: "Could not load followers" });
+  }
 });
 
 router.get("/profiles/:username/following", requireAuth, async (req, res) => {
@@ -319,13 +341,11 @@ router.get("/profiles/:username/following", requireAuth, async (req, res) => {
   if (error) {
     return res.status(500).json({ error: "Could not load following users" });
   }
-  res.json(
-    (data || []).map(({ username, full_name, avatar_url }) => ({
-      username,
-      full_name,
-      avatar_url,
-    }))
-  );
+  try {
+    res.json(await addFollowerCounts(data || []));
+  } catch {
+    res.status(500).json({ error: "Could not load following users" });
+  }
 });
 
 // Public: routes posted by one user

@@ -1,102 +1,114 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
-import { X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
-import Avatar from "../components/Avatar";
-import RouteCard from "../components/RouteCard";
-import UserCard from "../components/UserCard";
-import { EmptyState, LoadingState } from "../components/StatusMessage";
-
-const CLOSED_CONNECTIONS = {
-  username: null,
-  type: null,
-  users: null,
-  loading: false,
-  error: "",
-};
+import { LoadingState } from "../components/StatusMessage";
+import ProfileContent from "../components/ProfileContent";
 
 export default function UserProfile() {
   const { username } = useParams();
   const { profile: me, loading: authLoading } = useAuth();
   const myId = me?.id;
-  const [version, setVersion] = useState(0);
-  const [data, setData] = useState(null);
-  const [routes, setRoutes] = useState([]);
-  const [following, setFollowing] = useState(false);
-  const [error, setError] = useState("");
-  const [followingNames, setFollowingNames] = useState({ userId: null, usernames: [] });
-  const [connectionList, setConnectionList] = useState(CLOSED_CONNECTIONS);
+  const [profileVersion, setProfileVersion] = useState(0);
+  const [profileResult, setProfileResult] = useState(null);
+  const [followResult, setFollowResult] = useState(null);
 
   useEffect(() => {
     if (authLoading || !me) return undefined;
     let cancelled = false;
+    const controller = new AbortController();
+    let timedOut = false;
+    const timeout = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 10000);
     const encodedUsername = encodeURIComponent(username);
-    Promise.all([
-      api(`/profiles/${encodedUsername}`),
-      api(`/profiles/${encodedUsername}/routes`),
-      myId ? api(`/profiles/${encodedUsername}/follow-status`) : Promise.resolve({ following: false }),
-      myId ? api("/me/following") : Promise.resolve([]),
-    ])
-      .then(([profileData, routeData, followData, followedUsers]) => {
-        if (cancelled) return;
-        setData(profileData);
-        setRoutes(routeData);
-        setFollowing(followData.following);
-        setFollowingNames({ userId: myId, usernames: followedUsers });
-        setError("");
+
+    api(`/profiles/${encodedUsername}`, { signal: controller.signal })
+      .then((profile) => {
+        if (!cancelled) setProfileResult({ username, version: profileVersion, profile, error: "" });
       })
-      .catch((requestError) => { if (!cancelled) setError(requestError.message); });
-    return () => { cancelled = true; };
-  }, [username, myId, version, authLoading, me]);
+      .catch((error) => {
+        if (!cancelled) {
+          setProfileResult({
+            username,
+            version: profileVersion,
+            profile: null,
+            error: timedOut ? "Loading this profile took too long. Please try again." : error.message,
+          });
+        }
+      })
+      .finally(() => window.clearTimeout(timeout));
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [username, profileVersion, authLoading, me]);
+
+  const data = profileResult?.username === username &&
+    profileResult.version === profileVersion
+    ? profileResult.profile
+    : null;
+  const profileId = data?.id;
+  const isMe = Boolean(myId && profileId === myId);
+  const followCurrent = followResult?.username === username &&
+    followResult.userId === myId
+    ? followResult
+    : null;
 
   useEffect(() => {
-    if (!connectionList.type) return undefined;
-    function closeOnEscape(event) {
-      if (event.key === "Escape") setConnectionList(CLOSED_CONNECTIONS);
-    }
-    document.addEventListener("keydown", closeOnEscape);
-    return () => document.removeEventListener("keydown", closeOnEscape);
-  }, [connectionList.type]);
+    if (authLoading || !myId || !profileId || isMe) return undefined;
+    let cancelled = false;
+    api(`/profiles/${encodeURIComponent(username)}/follow-status`)
+      .then((result) => {
+        if (!cancelled) setFollowResult({ username, userId: myId, following: result.following, error: "" });
+      })
+      .catch((error) => {
+        if (!cancelled) setFollowResult({ username, userId: myId, following: false, error: error.message });
+      });
+    return () => { cancelled = true; };
+  }, [authLoading, myId, username, profileId, isMe]);
 
-  async function toggle() {
+  async function toggleFollow() {
+    if (!followCurrent || followCurrent.error) return;
+    const nextFollowing = !followCurrent.following;
     try {
       await api(`/profiles/${encodeURIComponent(username)}/follow`, {
-        method: following ? "DELETE" : "POST",
+        method: nextFollowing ? "POST" : "DELETE",
       });
-      setVersion((current) => current + 1);
-    } catch (requestError) {
-      setError(requestError.message);
+      setFollowResult({ ...followCurrent, following: nextFollowing, error: "" });
+      setProfileResult((current) => current?.username === username &&
+        current.version === profileVersion
+        ? {
+          ...current,
+          profile: {
+            ...current.profile,
+            followers: Math.max(0, (current.profile.followers || 0) + (nextFollowing ? 1 : -1)),
+          },
+        }
+        : current);
+    } catch (error) {
+      setFollowResult({ ...followCurrent, error: error.message });
     }
   }
 
-  async function showConnections(type) {
-    if (connectionList.username === username && connectionList.type === type) {
-      setConnectionList(CLOSED_CONNECTIONS);
-      return;
-    }
-    const requestedUsername = username;
-    setConnectionList({ username: requestedUsername, type, users: null, loading: true, error: "" });
-    try {
-      const users = await api(`/profiles/${encodeURIComponent(requestedUsername)}/${type}`);
-      setConnectionList((current) => current.username === requestedUsername && current.type === type
-        ? { ...current, users, loading: false }
-        : current);
-    } catch (requestError) {
-      setConnectionList((current) => current.username === requestedUsername && current.type === type
-        ? { ...current, loading: false, error: requestError.message }
+  function updateProfileFollow(changedUsername, following, wasFollowing = followCurrent?.following) {
+    if (changedUsername !== username) return;
+    if (wasFollowing !== undefined && wasFollowing !== following) {
+      setProfileResult((current) => current?.username === username &&
+        current.version === profileVersion
+        ? {
+          ...current,
+          profile: {
+            ...current.profile,
+            followers: Math.max(0, (current.profile.followers || 0) + (following ? 1 : -1)),
+          },
+        }
         : current);
     }
-  }
-
-  function updateFollowing(usernameToUpdate, isFollowing) {
-    setFollowingNames((current) => {
-      if (current.userId !== myId) return current;
-      const usernames = new Set(current.usernames);
-      if (isFollowing) usernames.add(usernameToUpdate);
-      else usernames.delete(usernameToUpdate);
-      return { userId: myId, usernames: [...usernames] };
-    });
+    setFollowResult({ username, userId: myId, following, error: "" });
   }
 
   if (authLoading) return <div className="page"><LoadingState>Loading account...</LoadingState></div>;
@@ -104,93 +116,40 @@ export default function UserProfile() {
     const target = `/u/${encodeURIComponent(username)}`;
     return <Navigate to={`/login?redirect=${encodeURIComponent(target)}`} replace />;
   }
-  if (error && !data) return <div className="page"><p className="error" role="alert">{error}</p></div>;
+  if (!data && profileResult?.username === username && profileResult.version === profileVersion) {
+    return (
+      <div className="page">
+        <p className="error" role="alert">{profileResult.error}</p>
+        <button type="button" className="btn-secondary" onClick={() => setProfileVersion((version) => version + 1)}>Try again</button>
+      </div>
+    );
+  }
   if (!data) return <div className="page"><LoadingState>Loading commuter profile...</LoadingState></div>;
 
-  const isMe = Boolean(myId && data.id === myId);
-  const followingReady = !myId || followingNames.userId === myId;
-  const displayName = data.full_name || data.username;
+  const action = isMe ? (
+    <Link className="btn-secondary profile-follow-button" to="/profile">Edit profile</Link>
+  ) : (
+    <button
+      type="button"
+      className={`profile-follow-button${followCurrent?.following ? " secondary" : ""}`}
+      aria-label={`${followCurrent?.following ? "Unfollow" : "Follow"} ${data.username}`}
+      disabled={!followCurrent || Boolean(followCurrent.error)}
+      onClick={toggleFollow}
+    >
+      {!followCurrent ? "Loading..." : followCurrent.following ? "Unfollow" : "Follow"}
+    </button>
+  );
 
   return (
     <div className="page user-profile-page">
-      <header className="profile-header">
-        <Avatar
-          src={data.avatar_url}
-          name={displayName}
-          alt={`${displayName}'s avatar`}
-          className="profile-avatar"
-          fallbackClassName="profile-avatar profile-avatar-fallback"
-        />
-        <div className="profile-heading-copy">
-          <h1>{data.username}</h1>
-          {data.full_name && <p className="profile-full-name">{data.full_name}</p>}
-          {data.bio && <p className="profile-bio">{data.bio}</p>}
-        </div>
-        <div className="profile-heading-action">
-          {isMe ? (
-            <Link className="btn-secondary profile-follow-button" to="/profile">Edit profile</Link>
-          ) : myId ? (
-            <button type="button" className={`profile-follow-button${following ? " secondary" : ""}`} aria-label={`${following ? "Unfollow" : "Follow"} ${data.username}`} onClick={toggle}>
-              {following ? "Unfollow" : "Follow"}
-            </button>
-          ) : (
-            <Link className="btn profile-follow-button" to="/login">Log in to follow</Link>
-          )}
-        </div>
-      </header>
-
-      {error && <p className="error" role="alert">{error}</p>}
-
-      <div className="profile-stats" aria-label={`${data.username}'s statistics`}>
-        <button type="button" onClick={() => showConnections("followers")}>
-          <strong>{data.followers ?? 0}</strong><span>Followers</span>
-        </button>
-        <button type="button" onClick={() => showConnections("following")}>
-          <strong>{data.following ?? 0}</strong><span>Following</span>
-        </button>
-        <div><strong>{routes.length}</strong><span>Routes</span></div>
-      </div>
-
-      <section className="profile-routes">
-        <h2>Routes by {data.username}</h2>
-        {routes.length === 0 && <EmptyState>No routes posted yet.</EmptyState>}
-        <div className="route-card-list">
-          {routes.map((route) => <RouteCard key={route.id} route={route} />)}
-        </div>
-      </section>
-
-      {connectionList.username === username && connectionList.type && (
-        <div className="connections-overlay" onClick={() => setConnectionList(CLOSED_CONNECTIONS)}>
-          <section
-            className="connections-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="connections-title"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <header className="connections-heading">
-              <h2 id="connections-title">{connectionList.type === "followers" ? "Followers" : "Following"}</h2>
-              <button type="button" className="connections-close" aria-label="Close list" onClick={() => setConnectionList(CLOSED_CONNECTIONS)}>
-                <X size={18} strokeWidth={1.75} aria-hidden="true" />
-              </button>
-            </header>
-            {connectionList.loading && <LoadingState>Loading commuters...</LoadingState>}
-            {connectionList.error && <p className="error" role="alert">{connectionList.error}</p>}
-            {connectionList.users?.length === 0 && <EmptyState>No commuters found.</EmptyState>}
-            <div className="user-card-list">
-              {connectionList.users?.map((user) => (
-                <UserCard
-                  key={user.username}
-                  user={user}
-                  following={followingNames.usernames.includes(user.username)}
-                  followingReady={followingReady}
-                  onFollowChange={updateFollowing}
-                />
-              ))}
-            </div>
-          </section>
-        </div>
-      )}
+      {followCurrent?.error && <p className="error" role="alert">{followCurrent.error}</p>}
+      <ProfileContent
+        key={username}
+        profile={data}
+        isOwnProfile={isMe}
+        action={action}
+        onUserFollowChange={updateProfileFollow}
+      />
     </div>
   );
 }

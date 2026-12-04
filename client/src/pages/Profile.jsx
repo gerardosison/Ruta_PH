@@ -4,9 +4,9 @@ import { Camera } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { api, apiUpload } from "../lib/api";
 import Avatar from "../components/Avatar";
-import { LoadingState, EmptyState } from "../components/StatusMessage";
+import { LoadingState } from "../components/StatusMessage";
 import PageHeader from "../components/PageHeader";
-import RouteCard from "../components/RouteCard";
+import ProfileContent from "../components/ProfileContent";
 
 const MAX_SOURCE_AVATAR_SIZE = 20 * 1024 * 1024;
 const MAX_AVATAR_SIZE = 2 * 1024 * 1024;
@@ -159,48 +159,72 @@ function ProfileEditor({ profile, refreshProfile, onCancel }) {
 export default function Profile() {
   const { profile, refreshProfile, loading } = useAuth();
   const [editing, setEditing] = useState(false);
-  const [routesState, setRoutesState] = useState({ username: null, routes: [], loading: true, error: "" });
+  const [profileVersion, setProfileVersion] = useState(0);
+  const [profileResult, setProfileResult] = useState(null);
 
   useEffect(() => {
     if (!profile?.username) return undefined;
     let cancelled = false;
+    const controller = new AbortController();
+    let timedOut = false;
     const username = profile.username;
-    Promise.resolve()
-      .then(() => {
-        if (!cancelled) setRoutesState({ username, routes: [], loading: true, error: "" });
-        return api(`/profiles/${encodeURIComponent(username)}/routes`);
+    const timeout = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 10000);
+    api(`/profiles/${encodeURIComponent(username)}`, { signal: controller.signal })
+      .then((data) => {
+        if (!cancelled) setProfileResult({ username, version: profileVersion, data, error: "" });
       })
-      .then((items) => { if (!cancelled) setRoutesState({ username, routes: items, loading: false, error: "" }); })
-      .catch((error) => { if (!cancelled) setRoutesState({ username, routes: [], loading: false, error: error.message }); });
-    return () => { cancelled = true; };
-  }, [profile?.username]);
+      .catch((error) => {
+        if (!cancelled) {
+          setProfileResult({
+            username,
+            version: profileVersion,
+            data: null,
+            error: timedOut ? "Loading profile details took too long. Please try again." : error.message,
+          });
+        }
+      })
+      .finally(() => window.clearTimeout(timeout));
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [profile?.username, profileVersion]);
 
   if (loading) return <div className="page"><LoadingState>Loading profile…</LoadingState></div>;
   if (!profile) return <div className="page"><p className="error" role="alert">Your profile could not be loaded. Please sign in again.</p></div>;
   const cancelEdit = () => setEditing(false);
+  const profileData = profileResult?.username === profile.username &&
+    profileResult.version === profileVersion
+    ? profileResult.data
+    : null;
+  const displayProfile = { ...profile, ...(profileData || {}) };
+  const editAction = (
+    <>
+      <Link className="btn-secondary" to={`/u/${encodeURIComponent(profile.username)}`}>View public profile</Link>
+      <button type="button" className="btn" onClick={() => setEditing((current) => !current)}>{editing ? "Close editor" : "Edit profile"}</button>
+    </>
+  );
 
   return (
     <div className="page self-profile-page">
       <PageHeader title="My profile" subtitle="Your public commuter profile." />
-      <section className="card self-profile-summary">
-        <Avatar
-          src={profile.avatar_url}
-          name={profile.username}
-          alt={`${profile.username}'s profile photo`}
-          className="self-profile-avatar"
-          fallbackClassName="self-profile-avatar self-profile-avatar-fallback"
-        />
-        <div className="self-profile-copy"><h2>{profile.username}</h2>{profile.full_name && <p className="profile-full-name">{profile.full_name}</p>}{profile.bio && <p className="profile-bio">{profile.bio}</p>}</div>
-        <div className="self-profile-actions"><Link className="btn-secondary" to={`/u/${encodeURIComponent(profile.username)}`}>View public profile</Link><button type="button" className="btn" onClick={() => setEditing((current) => !current)}>{editing ? "Close editor" : "Edit profile"}</button></div>
-      </section>
-      {editing && <ProfileEditor profile={profile} refreshProfile={refreshProfile} onCancel={cancelEdit} />}
-      <section className="profile-routes" aria-labelledby="my-routes-heading">
-        <h2 id="my-routes-heading">Routes I contributed</h2>
-        {(routesState.username !== profile.username || routesState.loading) && <LoadingState>Loading your routes…</LoadingState>}
-        {routesState.username === profile.username && routesState.error && <p className="error" role="alert">{routesState.error}</p>}
-        {routesState.username === profile.username && !routesState.loading && !routesState.error && routesState.routes.length === 0 && <EmptyState>You have not posted any routes yet.</EmptyState>}
-        {routesState.username === profile.username && !routesState.loading && !routesState.error && <div className="route-card-list">{routesState.routes.map((route) => <RouteCard key={route.id} route={route} />)}</div>}
-      </section>
+      {profileResult?.error && profileResult.username === profile.username && profileResult.version === profileVersion && (
+        <div className="profile-list-status">
+          <p className="error" role="alert">{profileResult.error}</p>
+          <button type="button" className="btn-secondary" onClick={() => setProfileVersion((version) => version + 1)}>Try again</button>
+        </div>
+      )}
+      <ProfileContent
+        key={profile.username}
+        profile={displayProfile}
+        isOwnProfile
+        action={editAction}
+        afterHeader={editing && <ProfileEditor profile={profile} refreshProfile={refreshProfile} onCancel={cancelEdit} />}
+      />
     </div>
   );
 }

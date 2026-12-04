@@ -1,4 +1,4 @@
-export function isValidPhilippinesPoint(point) {
+export function isWithinPhilippinesBounds(point) {
   return Boolean(
     point &&
     typeof point === "object" &&
@@ -10,7 +10,13 @@ export function isValidPhilippinesPoint(point) {
     typeof point.lng === "number" &&
     Number.isFinite(point.lng) &&
     point.lng >= 116 &&
-    point.lng <= 127 &&
+    point.lng <= 127
+  );
+}
+
+export function isValidPhilippinesPoint(point) {
+  return Boolean(
+    isWithinPhilippinesBounds(point) &&
     typeof point.label === "string" &&
     point.label.trim().length > 0 &&
     point.label.length <= 200

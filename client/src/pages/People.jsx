@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Search as SearchIcon, UsersRound } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
@@ -16,13 +16,15 @@ export default function People() {
   const [query, setQuery] = useState("");
   const [searchRequest, setSearchRequest] = useState({ query: "", id: 0 });
   const [searchResult, setSearchResult] = useState({ id: 0, users: null, error: "" });
+  const searchTimerRef = useRef(null);
   const [following, setFollowing] = useState({ userId: null, usernames: [] });
   const [followingList, setFollowingList] = useState({ userId: null, users: null, error: "" });
   const [followingError, setFollowingError] = useState("");
   const [suggestions, setSuggestions] = useState({ userId: null, users: null, error: "" });
+  const trimmedQuery = query.trim();
 
   useEffect(() => {
-    if (!userId || searchRequest.query.length < 2) return undefined;
+    if (!userId || searchRequest.query.length < 2 || searchRequest.query !== trimmedQuery) return undefined;
     let cancelled = false;
     api(`/users?q=${encodeURIComponent(searchRequest.query)}`)
       .then((users) => {
@@ -32,7 +34,20 @@ export default function People() {
         if (!cancelled) setSearchResult({ id: searchRequest.id, users: null, error: requestError.message });
       });
     return () => { cancelled = true; };
-  }, [searchRequest, userId]);
+  }, [searchRequest, userId, trimmedQuery]);
+
+  useEffect(() => {
+    if (searchTimerRef.current) window.clearTimeout(searchTimerRef.current);
+    if (!userId || trimmedQuery.length < 2) return undefined;
+    searchTimerRef.current = window.setTimeout(() => {
+      setSearchRequest((current) => ({ query: trimmedQuery, id: current.id + 1 }));
+      searchTimerRef.current = null;
+    }, 300);
+    return () => {
+      if (searchTimerRef.current) window.clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    };
+  }, [trimmedQuery, userId]);
 
   useEffect(() => {
     if (!userId) return undefined;
@@ -62,17 +77,25 @@ export default function People() {
     return () => { cancelled = true; };
   }, [userId]);
 
-  const trimmedQuery = query.trim();
   const currentSearch = searchRequest.query === trimmedQuery && searchResult.id === searchRequest.id
     ? searchResult
     : null;
-  const searching = trimmedQuery.length >= 2 && searchRequest.query === trimmedQuery && searchResult.id !== searchRequest.id;
+  const searching = trimmedQuery.length >= 2 && !currentSearch;
   const followingReady = Boolean(userId && following.userId === userId);
 
   function submitSearch(event) {
     event.preventDefault();
     if (trimmedQuery.length < 2) return;
+    if (searchTimerRef.current) window.clearTimeout(searchTimerRef.current);
+    searchTimerRef.current = null;
     setSearchRequest((current) => ({ query: trimmedQuery, id: current.id + 1 }));
+  }
+
+  function changeQuery(value) {
+    setQuery(value);
+    setSearchRequest((current) => current.query
+      ? { query: "", id: current.id + 1 }
+      : current);
   }
 
   function updateFollowing(username, isFollowing, changedUser) {
@@ -120,13 +143,13 @@ export default function People() {
           aria-label="Search commuters"
           placeholder="Search by username or name"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => changeQuery(event.target.value)}
         />
         <button type="submit">Search</button>
       </form>
 
       {trimmedQuery.length < 2 && (
-        <div className="people-hint"><SearchIcon size={18} strokeWidth={1.75} aria-hidden="true" /><span>Type 2 characters to search commuters.</span></div>
+        <p className="people-hint">Type at least 2 characters to search commuters. Results appear as you type.</p>
       )}
       {searching && <div className="user-card-list">{Array.from({ length: 3 }, (_, index) => <PeopleCardSkeleton key={index} />)}</div>}
       {currentSearch?.error && <p className="error" role="alert">{currentSearch.error}</p>}
